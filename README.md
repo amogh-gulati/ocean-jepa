@@ -27,7 +27,7 @@ Every model starts from OM4 once, in October 2014, and runs free for 8 years it 
 
 ![Small-scale current energy kept by each model in three strong currents](paper/figs/26_energy_below_5deg.png)
 
-**Where the eddies come from.** The forecast in latent space keeps the ocean on track, and the sampling decoder draws the small scales: 46% of the true energy with a plain decoder, 87% with the sampler. Samudra 2's missing energy is a known limit of its training. [Its paper](https://arxiv.org/abs/2606.02610) finds the deficit at every resolution it tried, growing toward small scales, and calls it "inherent to MSE minimization".
+**Where the eddies come from.** The forecast in latent space keeps the ocean on track, and the sampling decoder draws the small scales: 46% of the true energy with a plain decoder, 87% with the sampler. Samudra 2's missing energy is a known limit of its training. It widened the original Samudra's network, and [its paper](https://arxiv.org/abs/2606.02610) still finds the deficit at every resolution it tried, growing toward small scales, and calls it "inherent to MSE minimization".
 
 ### El Niño, eight years out
 ![Pacific surface temperature anomaly over the 8-year free run: OM4, our JEPA and Samudra 2](media/nino.gif)
@@ -60,7 +60,9 @@ It is compared with Samudra 2 (the authors' rollout), on 8-year runs and 100-yea
 | `src/eval_*.py`, `src/paper_metrics.py`, `src/stats_v2split.py` | Samudra 2 paper metrics |
 | `src/century_*.py`, `src/long_stability.py` | 100-year runs |
 | `src/heat_*.py`, `src/diagnostics/` | heat-uptake, placement, forcing-swap and latent-retention probes |
-| `src/figures/` | all figures |
+| `src/figures/` | all figures and the README animations (`readme_gifs.py`) |
+| `paper/`, `media/` | the report (PDF and LaTeX source) and the animations |
+| `submission/` | zip of this repository for the course portal |
 | `configs/` | one JSON per run (`J2R3_s15` = the JEPA in the report; `VJ2*` = V-JEPA; `J2R3IHD_s15` = state-plus-change) |
 | `docs/EXPERIMENT_LOG_*.md` | timestamped, append-only log written during the runs (every Slurm job id) |
 | `lewm_ocean/` | SIGReg / LeWM ablation in the public Samudra codebase (PR #1047): patches, Cloud Bursting job scripts, results JSON (report Sec. 6) |
