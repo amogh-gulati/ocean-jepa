@@ -1,0 +1,50 @@
+{
+  "result_name": "N1S_s15",
+  "experiment": "Stochastic native 1-deg JEPA with one-year replay, WITH exact heat/salt conservation. Same as N1_s15 except: 8 AR(1) noise input channels (4 at 1 deg, 4 at 4 deg upsampled; 30-day e-folding); every window run as 2 members, all losses (anchors, embeddings, tendency, layer heat/salt) are fair CRPS over the members; each rank's batch = 1 truth window + 1 replay window (per-rank buffer of 16 free-run states, advanced 4 steps after each use, restarted from truth at 73 steps = 1 year). Selection: fair CRPS of 2 members (fixed noise seed) at leads 8/18/36/72 over the selection year.",
+  "seed": 15,
+  "embedding_channels": 48,
+  "encoder_width": 96,
+  "widths": [
+    96,
+    192,
+    384
+  ],
+  "blocks_per_level": 2,
+  "core_dilations": [
+    1,
+    2,
+    4,
+    8,
+    4,
+    2
+  ],
+  "rollout_steps": 36,
+  "batch_size": 4,
+  "batches_per_epoch": 250,
+  "epochs": 40,
+  "learning_rate": 0.0003,
+  "min_learning_rate": 1e-05,
+  "ema_decay": 0.995,
+  "checkpoint_steps": true,
+  "learned_loss_weights": [
+    "anchor",
+    "embedding",
+    "tendency",
+    "layer_heat",
+    "layer_salt"
+  ],
+  "loss_weights": {
+    "variance": 0.1,
+    "covariance": 0.01
+  },
+  "conservation": true,
+  "noise_channels": 8,
+  "noise_tau_days": 30,
+  "members": 2,
+  "replay": {
+    "lead_cap_steps": 73,
+    "advance_steps": 4,
+    "buffer_size": 16,
+    "windows_per_rank": 1
+  }
+}

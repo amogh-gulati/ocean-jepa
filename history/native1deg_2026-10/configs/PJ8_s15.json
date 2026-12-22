@@ -1,0 +1,49 @@
+{
+ "result_name": "PJ8_s15",
+ "experiment": "PJ8: PJ3 + PJ4 combined = pure JEPA with 1-year (72-step) training rollouts plus the replay buffer, NO heat/salt loss; replay cap 1 yr (furthest trained lead ~2 yr). PJ3 (72 steps, no replay) had best 96-yr climate, PJ4 (36 steps + replay) best 8-yr heat/salt; PJ6 = this + heat loss collapsed.",
+ "seed": 15,
+ "embedding_channels": 48,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 72,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0,
+  "variance": 1.0,
+  "covariance": 0.1
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "encoder_vicreg": 0.3,
+ "decoder_width": 192,
+ "decoder_blocks": 4,
+ "replay": {
+  "lead_cap_steps": 73,
+  "advance_steps": 4,
+  "buffer_size": 16,
+  "windows_per_rank": 1
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "result_name": "VJ2_s15",
+ "experiment": "VJ2 (2026-12-07): stage 2 of the V-JEPA 2-style two-stage pure JEPA = PJ8L (72-step rollouts, replay cap 2 yr, same predictor, readout, losses and schedule) with the encoder and teacher replaced by VJ1's frozen EMA teacher (masked pretraining on ocean states, no forcing). Only the forcing-conditioned latent predictor and the readout are trained. Tests whether forcing must shape the representation (PJ8L: encoder trained through the forcing-conditioned latent loss) or only the dynamics. No VICReg here: nothing can change the encoder.",
+ "seed": 15,
+ "embedding_channels": 48,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 72,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "decoder_width": 192,
+ "decoder_blocks": 4,
+ "replay": {
+  "lead_cap_steps": 146,
+  "advance_steps": 4,
+  "buffer_size": 16,
+  "windows_per_rank": 1
+ },
+ "frozen_encoder": "VJ1_s15"
+}

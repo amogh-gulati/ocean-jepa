@@ -1,0 +1,67 @@
+{
+ "result_name": "PJ10R_s15",
+ "experiment": "PJ10 (2026-11-19): pure JEPA with the lessons of the normalized-delta Samudra runs (increment units and a per-channel-equal loss gave the forcing response and the multi-year heat trend). Diagnosis on PJ4: 62% of the teacher's one-step latent change is explained by velocity increments, 3% by temperature, 2% by salinity, and the latent loss is in units of that change, so thermal dynamics barely count. Base = PJ8L (72-step BPTT, replay cap 2 yr). Changes: (1) encoder/teacher inputs in units of each field's anomaly std (were anomaly/total std: T,S ~10x smaller than u,v); (2) latent loss in the metric that whitens the teacher's one-step latent increments (EMA covariance, shrink 1e-2), predictor update e + C^(1/2) head, so every latent direction, slow or fast, counts equally per unit of its own 5-day change (latent normalized-delta); (3) readout trained without the 0.01 floor on the per-channel increment scale, decoder in float32; (4) no decoding inside training rollouts (speed); decoder gradients clipped separately from encoder/predictor. Still pure: latent-only rollout, loss only in latent space (+VICReg), readout on detached teacher latents. PJ10R: + PJ9R heat-response term (weight 0.1, through the frozen decoder; needs decoding in the rollout).",
+ "seed": 15,
+ "embedding_channels": 48,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 72,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0,
+  "variance": 1.0,
+  "covariance": 0.1,
+  "heat_budget": 0.0,
+  "heat_response": 0.1
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "encoder_vicreg": 0.3,
+ "decoder_width": 192,
+ "decoder_blocks": 4,
+ "replay": {
+  "lead_cap_steps": 146,
+  "advance_steps": 4,
+  "buffer_size": 16,
+  "windows_per_rank": 1
+ },
+ "encoder_input_scale": "anomaly_std",
+ "latent_metric": {
+  "shrink": 0.01,
+  "decay": 0.99,
+  "power": 1.0
+ },
+ "readout_floor": 0.0001,
+ "decoder_fp32": true,
+ "skip_rollout_decode": true,
+ "heat_response": {
+  "rows": 1,
+  "min_w_m2": 0.5,
+  "max_w_m2": 2.0
+ },
+ "physics_through_frozen_decoder": true,
+ "separate_decoder_clip": true
+}

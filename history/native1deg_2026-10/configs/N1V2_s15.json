@@ -1,0 +1,36 @@
+{
+  "result_name": "N1V2_s15",
+  "experiment": "BASELINE 'mini Samudra v2' at native 1 deg: the N1 network (same U-Net, 5.0M params, anomaly state, global head) trained the way v2 is: no conservation (per-cell T/S updates), 4-step (20-day) rollouts, per-channel normalized MSE on the 77 fields as the ONLY loss (no layer heat/salt, no tendency, no JEPA embedding, no VICReg; the latent remains as an untrained-by-JEPA recurrent state, as in N1NJ). 70 epochs x 529 batches x 4 windows (about v2's 70 passes over the 2,129 training windows). Selection, data, split, optimizer, seed 15 as N1. Remaining differences from real v2: 17x fewer parameters, anomaly-from-climatology state, global-mean head, target-time forcing.",
+  "seed": 15,
+  "embedding_channels": 48,
+  "encoder_width": 96,
+  "widths": [
+    96,
+    192,
+    384
+  ],
+  "blocks_per_level": 2,
+  "core_dilations": [
+    1,
+    2,
+    4,
+    8,
+    4,
+    2
+  ],
+  "rollout_steps": 4,
+  "batch_size": 4,
+  "batches_per_epoch": 529,
+  "epochs": 70,
+  "learning_rate": 0.0003,
+  "min_learning_rate": 1e-05,
+  "ema_decay": 0.995,
+  "checkpoint_steps": true,
+  "learned_loss_weights": [],
+  "loss_weights": {
+    "anchor": 1.0,
+    "variance": 0.0,
+    "covariance": 0.0
+  },
+  "conservation": false
+}

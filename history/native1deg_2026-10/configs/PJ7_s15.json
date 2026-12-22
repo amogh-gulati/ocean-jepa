@@ -1,0 +1,55 @@
+{
+  "result_name": "PJ7_s15",
+  "experiment": "PURE JEPA round 2 (fixes for N1PJ's three faults: temporal collapse, lossy encoding, instability past the training horizon). Still pure: dynamics only in the latent, loss only in latent space, readout decoder trained on detached teacher latents. Common: per-pixel channel layer-norm on encoder/teacher/predicted latents (fixed scale); latent loss = area-weighted MSE in units of the teacher latent's own one-step change; VICReg on the ONLINE encoder's latents of true frames (std>=0.3 per channel and ocean pixel across dates, weight 1; covariance 0.1); readout decoder 192 wide, 4 blocks; 20 epochs. PJ7: PJ5 (one-year replay + layer heat/salt loss through the frozen decoder) made STOCHASTIC in the latent: 8 AR(1) noise input channels (30-day memory, half 1-deg white, half 4-deg smooth, as N1S), 2 members per window, latent loss = fair CRPS in units of the teacher latent's one-step change; heat/salt losses also CRPS. Aim: remove the relaxation to climatology at long leads (user design: predictable state in the latent, unpredictable remainder in a generative decoder).",
+  "seed": 15,
+  "embedding_channels": 48,
+  "encoder_width": 96,
+  "widths": [
+    96,
+    192,
+    384
+  ],
+  "blocks_per_level": 2,
+  "core_dilations": [
+    1,
+    2,
+    4,
+    8,
+    4,
+    2
+  ],
+  "rollout_steps": 36,
+  "batch_size": 4,
+  "batches_per_epoch": 250,
+  "epochs": 20,
+  "learning_rate": 0.0003,
+  "min_learning_rate": 1e-05,
+  "ema_decay": 0.995,
+  "checkpoint_steps": true,
+  "learned_loss_weights": [],
+  "loss_weights": {
+    "embedding": 1.0,
+    "readout": 1.0,
+    "variance": 1.0,
+    "covariance": 0.1,
+    "layer_heat": 1.0,
+    "layer_salt": 1.0
+  },
+  "pure_jepa": true,
+  "conservation": false,
+  "latent_norm": true,
+  "latent_loss": "normalized",
+  "encoder_vicreg": 0.3,
+  "decoder_width": 192,
+  "decoder_blocks": 4,
+  "replay": {
+    "lead_cap_steps": 73,
+    "advance_steps": 4,
+    "buffer_size": 16,
+    "windows_per_rank": 1
+  },
+  "physics_through_frozen_decoder": true,
+  "noise_channels": 8,
+  "noise_tau_days": 30,
+  "members": 2
+}

@@ -1,0 +1,59 @@
+{
+ "result_name": "HJ1_s15",
+ "experiment": "HJ1 (2026-12-07): scale-aware hierarchical pure JEPA = PJ8L (72-step rollouts, replay cap 2 yr; everything else identical) with the latent loss split into nested scale bands (< 4 deg, 4-12 deg, >= 12 deg; wet-area block means, orthogonal) and weighted by lead: fine band 1/(1+(lead/6)^2) (half weight at 30 d), middle band 1/(1+(lead/24)^2) (half at 120 d), coarse band 1 at every lead (trained leads reach ~3 yr through replay). Horizons follow the measured persistence of the 1-deg anomaly fields by band (lag at which autocorrelation falls to ~0.5: fine ~6 steps, middle 12-40+, coarse T/S > 72). Tests whether asking for fine scales only where they are predictable removes the smoothing that a pointwise loss at long leads imposes, without losing PJ8L's long-run placement.",
+ "seed": 15,
+ "embedding_channels": 48,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 72,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0,
+  "variance": 1.0,
+  "covariance": 0.1
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "encoder_vicreg": 0.3,
+ "decoder_width": 192,
+ "decoder_blocks": 4,
+ "replay": {
+  "lead_cap_steps": 146,
+  "advance_steps": 4,
+  "buffer_size": 16,
+  "windows_per_rank": 1
+ },
+ "scale_hierarchy": {
+  "pools": [
+   4,
+   12
+  ],
+  "horizon_steps": [
+   6,
+   24
+  ]
+ }
+}

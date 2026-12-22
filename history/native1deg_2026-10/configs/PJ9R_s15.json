@@ -1,0 +1,51 @@
+{
+ "result_name": "PJ9R_s15",
+ "experiment": "PURE JEPA round 1 (fixes for N1PJ's three faults: temporal collapse, lossy encoding, instability past the training horizon). Still pure: dynamics only in the latent, loss only in latent space, readout decoder trained on detached teacher latents. Common: per-pixel channel layer-norm on encoder/teacher/predicted latents (fixed scale); latent loss = area-weighted MSE in units of the teacher latent's own one-step change; VICReg on the ONLINE encoder's latents of true frames (std>=0.3 per channel and ocean pixel across dates, weight 1; covariance 0.1); readout decoder 192 wide, 4 blocks; 20 epochs. PJ9: PJ1 (36-step BPTT, no replay; highest heat gain of the pure JEPAs, 37%/step) + two decoded-heat terms through the FROZEN decoder (shape latent dynamics only): heat_budget = each step's decoded total heat change vs the surface budget N1 integrates exactly (hfds anomaly of the two pentads + training-period global uptake), smooth L1 in units of the budget's per-step std; heat_response = forcing-perturbation augmentation, 1 truth row per rank rerun with hfds + dF (|dF| 0.5-2 W/m2, random sign, all wet cells, whole window), perturbed-minus-control decoded heat after k steps vs k*dF*area*5 d, in units of the 2 W/m2 response. Goal: the latent follows the heat budget instead of relaxing to climatology. Weights 0.1 each (PJ5/PJ6 collapsed at 1.0 with per-layer heat vs truth). PJ9R: heat_response only (heat_budget weight 0, still logged) - isolates which term collapsed PJ9's latent spread (0.44 -> 0.16 by epoch 2).",
+ "seed": 15,
+ "embedding_channels": 48,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 36,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0,
+  "variance": 1.0,
+  "covariance": 0.1,
+  "heat_budget": 0.0,
+  "heat_response": 0.1
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "encoder_vicreg": 0.3,
+ "decoder_width": 192,
+ "decoder_blocks": 4,
+ "heat_response": {
+  "rows": 1,
+  "min_w_m2": 0.5,
+  "max_w_m2": 2.0
+ },
+ "physics_through_frozen_decoder": true
+}

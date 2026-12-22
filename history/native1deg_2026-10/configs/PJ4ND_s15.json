@@ -1,0 +1,50 @@
+{
+ "result_name": "PJ4ND_s15",
+ "experiment": "PURE JEPA + normalized-delta readout (2026-11-11). PJ4 unchanged (48 ch, 36-step BPTT, one-year replay, latent residual update, latent MSE in units of the teacher's one-step change) except the readout: the decoder maps the latent pair (e_prev, e_new) to the per-channel NORMALIZED one-step field increment (delta_std from the training period, no 0.01 floor), trained with an area-mean MSE on normalized increments from detached teacher latents of true frames; decoded fields are the running sum from the true start frame. Tests whether Samudra-style normalized-delta residual output and loss carry over to a pure JEPA.",
+ "seed": 15,
+ "embedding_channels": 48,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 36,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0,
+  "variance": 1.0,
+  "covariance": 0.1
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "encoder_vicreg": 0.3,
+ "decoder_width": 192,
+ "decoder_blocks": 4,
+ "replay": {
+  "lead_cap_steps": 73,
+  "advance_steps": 4,
+  "buffer_size": 16,
+  "windows_per_rank": 1
+ },
+ "readout_increment": true
+}

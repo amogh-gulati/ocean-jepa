@@ -1,0 +1,50 @@
+{
+  "result_name": "PJ4X_s15",
+  "experiment": "DATA ABLATION of PJ4_s15: identical config plus training on 2014-10-10 .. 2022-12-29 (601 more pentads, +28%; cfg train_after_selection). Same batches per epoch (compute-matched). Normalization/climatology still fitted on 1975-2013; 1990s holdout and 2013-10..2014-10 selection unchanged. These models can no longer be tested on 2014-2022. Tests whether the JEPA gains more from data than the grid model. Original: PURE JEPA round 2 (fixes for N1PJ's three faults: temporal collapse, lossy encoding, instability past the training horizon). Still pure: dynamics only in the latent, loss only in latent space, readout decoder trained on detached teacher latents. Common: per-pixel channel layer-norm on encoder/teacher/predicted latents (fixed scale); latent loss = area-weighted MSE in units of the teacher latent's own one-step change; VICReg on the ONLINE encoder's latents of true frames (std>=0.3 per channel and ocean pixel across dates, weight 1; covariance 0.1); readout decoder 192 wide, 4 blocks; 20 epochs. PJ4: PJ1 + one-year replay of the model's own latent rollouts (16 entries per rank, advanced 4 steps per use, reseeded at 73 steps; 1 truth + 1 replay window per rank), as N1S. Still pure.",
+  "seed": 15,
+  "embedding_channels": 48,
+  "encoder_width": 96,
+  "widths": [
+    96,
+    192,
+    384
+  ],
+  "blocks_per_level": 2,
+  "core_dilations": [
+    1,
+    2,
+    4,
+    8,
+    4,
+    2
+  ],
+  "rollout_steps": 36,
+  "batch_size": 4,
+  "batches_per_epoch": 250,
+  "epochs": 20,
+  "learning_rate": 0.0003,
+  "min_learning_rate": 1e-05,
+  "ema_decay": 0.995,
+  "checkpoint_steps": true,
+  "learned_loss_weights": [],
+  "loss_weights": {
+    "embedding": 1.0,
+    "readout": 1.0,
+    "variance": 1.0,
+    "covariance": 0.1
+  },
+  "pure_jepa": true,
+  "conservation": false,
+  "latent_norm": true,
+  "latent_loss": "normalized",
+  "encoder_vicreg": 0.3,
+  "decoder_width": 192,
+  "decoder_blocks": 4,
+  "replay": {
+    "lead_cap_steps": 73,
+    "advance_steps": 4,
+    "buffer_size": 16,
+    "windows_per_rank": 1
+  },
+  "train_after_selection": true
+}

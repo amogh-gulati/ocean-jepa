@@ -1,0 +1,15 @@
+{
+  "data_root": "/scratch/ag11542/ocean/ocean_data_1_deg_new",
+  "train_start": "1975-01-03",
+  "train_end": "2013-10-05",
+  "selection_end": "2014-10-05",
+  "fit_times": "/scratch/ag11542/ocean/replay_buffer/replay_ar4_middle_holdout_2026-10-13/prepared_data/fit_indices_and_climatology.npz",
+  "initialization": [
+    "1990-01-03",
+    "1990-01-08"
+  ],
+  "evaluation_start": "1990-01-13",
+  "evaluation_end": "1997-12-29",
+  "pool": 1,
+  "note": "Native 1-degree: anchors are 1-deg cell anomalies (77 channels), no sub-cell variance. Standard split as the 4-deg SG: training = Samudra middle-holdout fit_times (1990-1998 + 110-day buffers removed), selection 2013-10-10 .. 2014-10-05, evaluation 1990-1997."
+}

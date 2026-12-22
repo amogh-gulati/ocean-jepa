@@ -1,0 +1,43 @@
+{
+  "result_name": "PJ3_s15",
+  "experiment": "PURE JEPA round 2 (fixes for N1PJ's three faults: temporal collapse, lossy encoding, instability past the training horizon). Still pure: dynamics only in the latent, loss only in latent space, readout decoder trained on detached teacher latents. Common: per-pixel channel layer-norm on encoder/teacher/predicted latents (fixed scale); latent loss = area-weighted MSE in units of the teacher latent's own one-step change; VICReg on the ONLINE encoder's latents of true frames (std>=0.3 per channel and ocean pixel across dates, weight 1; covariance 0.1); readout decoder 192 wide, 4 blocks; 20 epochs. PJ3 (revised to the 48-channel PJ1 base): 72-step (1-year) BPTT rollouts.",
+  "seed": 15,
+  "embedding_channels": 48,
+  "encoder_width": 96,
+  "widths": [
+    96,
+    192,
+    384
+  ],
+  "blocks_per_level": 2,
+  "core_dilations": [
+    1,
+    2,
+    4,
+    8,
+    4,
+    2
+  ],
+  "rollout_steps": 72,
+  "batch_size": 4,
+  "batches_per_epoch": 250,
+  "epochs": 20,
+  "learning_rate": 0.0003,
+  "min_learning_rate": 1e-05,
+  "ema_decay": 0.995,
+  "checkpoint_steps": true,
+  "learned_loss_weights": [],
+  "loss_weights": {
+    "embedding": 1.0,
+    "readout": 1.0,
+    "variance": 1.0,
+    "covariance": 0.1
+  },
+  "pure_jepa": true,
+  "conservation": false,
+  "latent_norm": true,
+  "latent_loss": "normalized",
+  "encoder_vicreg": 0.3,
+  "decoder_width": 192,
+  "decoder_blocks": 4
+}

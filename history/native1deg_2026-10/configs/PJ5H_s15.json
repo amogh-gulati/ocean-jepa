@@ -1,0 +1,52 @@
+{
+ "result_name": "PJ5H_s15",
+ "experiment": "PURE JEPA round 2 (fixes for N1PJ's three faults: temporal collapse, lossy encoding, instability past the training horizon). Still pure: dynamics only in the latent, loss only in latent space, readout decoder trained on detached teacher latents. Common: per-pixel channel layer-norm on encoder/teacher/predicted latents (fixed scale); latent loss = area-weighted MSE in units of the teacher latent's own one-step change; VICReg on the ONLINE encoder's latents of true frames (std>=0.3 per channel and ocean pixel across dates, weight 1; covariance 0.1); readout decoder 192 wide, 4 blocks; 20 epochs. PJ5: PJ4 + N1's per-layer heat and salt content loss (smooth L1, weight 1 each) on the DECODED rollout, with the decoder's weights frozen for that loss (it shapes latent dynamics only; the readout is fit by the readout loss alone). JEPA + physics constraint, no longer strictly pure. PJ5H: layer heat/salt loss weight 0.1 (was 1.0, which collapsed the latent: spread 0.54 -> 0.20 by epoch 8 in PJ6).",
+ "seed": 15,
+ "embedding_channels": 48,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 36,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0,
+  "variance": 1.0,
+  "covariance": 0.1,
+  "layer_heat": 0.1,
+  "layer_salt": 0.1
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "encoder_vicreg": 0.3,
+ "decoder_width": 192,
+ "decoder_blocks": 4,
+ "replay": {
+  "lead_cap_steps": 73,
+  "advance_steps": 4,
+  "buffer_size": 16,
+  "windows_per_rank": 1
+ },
+ "physics_through_frozen_decoder": true
+}

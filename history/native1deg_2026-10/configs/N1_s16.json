@@ -1,0 +1,20 @@
+{
+  "result_name": "N1_s16",
+  "experiment": "Native 1-degree SG: 77 1-deg anomaly anchors, 3-level U-Net predictor (1/2/4 deg, dilated 4-deg core), conservative anomaly-form heat+salt with data-derived global uptake term, unbounded fluxes/deltas, learned zero-sum surface heat flux, target-time forcing, learned latent mix and loss weights, uniform lead weighting, one stage from scratch with 36-step free-rollout BPTT. Fixed: VICReg variance/covariance, data normalizations, EMA teacher 0.995, grad clip 1. No decoder, no flow.",
+  "seed": 16,
+  "embedding_channels": 48,
+  "encoder_width": 96,
+  "widths": [96, 192, 384],
+  "blocks_per_level": 2,
+  "core_dilations": [1, 2, 4, 8, 4, 2],
+  "rollout_steps": 36,
+  "batch_size": 4,
+  "batches_per_epoch": 250,
+  "epochs": 40,
+  "learning_rate": 0.0003,
+  "min_learning_rate": 1e-05,
+  "ema_decay": 0.995,
+  "checkpoint_steps": true,
+  "learned_loss_weights": ["anchor", "embedding", "tendency", "layer_heat", "layer_salt"],
+  "loss_weights": {"variance": 0.1, "covariance": 0.01}
+}

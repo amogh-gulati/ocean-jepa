@@ -1,0 +1,41 @@
+{
+  "result_name": "N1NC_s15",
+  "experiment": "ABLATION of N1_s15 (arm 1): identical except NO conservation \u2014 thetao and so take the ordinary per-cell anchor_head update (with the same global head) like uo/vo/zos; no face fluxes, no prescribed surface heat flux or global uptake term in the update. Everything else unchanged: 36-step BPTT, target forcing, learned loss weights incl. layer_heat/layer_salt, VICReg, EMA teacher.",
+  "seed": 15,
+  "embedding_channels": 48,
+  "encoder_width": 96,
+  "widths": [
+    96,
+    192,
+    384
+  ],
+  "blocks_per_level": 2,
+  "core_dilations": [
+    1,
+    2,
+    4,
+    8,
+    4,
+    2
+  ],
+  "rollout_steps": 36,
+  "batch_size": 4,
+  "batches_per_epoch": 250,
+  "epochs": 40,
+  "learning_rate": 0.0003,
+  "min_learning_rate": 1e-05,
+  "ema_decay": 0.995,
+  "checkpoint_steps": true,
+  "learned_loss_weights": [
+    "anchor",
+    "embedding",
+    "tendency",
+    "layer_heat",
+    "layer_salt"
+  ],
+  "loss_weights": {
+    "variance": 0.1,
+    "covariance": 0.01
+  },
+  "conservation": false
+}

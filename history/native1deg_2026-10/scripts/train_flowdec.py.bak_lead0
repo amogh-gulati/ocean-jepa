@@ -1,0 +1,73 @@
+"""Generative (flow-matching) decoder for a trained pure JEPA, after the user's design: the latent carries the predictable
+state, the decoder samples the unpredictable remainder. The JEPA is frozen. Training pairs are TRUE training frames x:
+z = teacher(x), mu = deterministic decoder(z); the flow learns p(x - mu | z, mu) (FlowGenerator from the 4-deg campaign:
+3-level U-Net, 16 Euler steps, AR(1) noise memory at sampling, per-channel area mean of each sample removed so it adds
+no layer heat or salt). Never sees the 1990s holdout or the selection year.
+usage: train_flowdec.py --jepa CKPT --out DIR [--steps N] [--batch B]"""
+import argparse, json, sys, time
+from pathlib import Path
+import numpy as np, torch
+import train
+from model import NativeJEPA, geometry
+from flux_tables import build_tables
+sys.path.insert(0, '/scratch/ag11542/ocean/replay_buffer/jepa_generative_decoder_2026-10-15/scripts')
+from flow import FlowGenerator
+
+
+def load_jepa(path, device):
+    meta = json.loads((train.CACHE/'prepared.json').read_text()); geo = np.load(train.CACHE/'geometry.npz')
+    ck = torch.load(path, map_location='cpu', weights_only=False); cfg = ck['config']
+    m = NativeJEPA(cfg, *geometry(meta, geo)); m.set_flux_tables(build_tables(meta, train.CACHE)[0]); m.load_state_dict(ck['state_dict'])
+    return m.to(device).eval().requires_grad_(False), meta, geo, ck
+
+
+def calendar(phase):
+    return torch.stack((torch.sin(2*torch.pi*phase/73), torch.cos(2*torch.pi*phase/73)), 1)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--jepa', required=True); p.add_argument('--out', required=True)
+    p.add_argument('--steps', type=int, default=12000); p.add_argument('--batch', type=int, default=4)
+    p.add_argument('--lr', type=float, default=3e-4); p.add_argument('--width', type=int, default=128); p.add_argument('--seed', type=int, default=15)
+    args = p.parse_args()
+    dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+    torch.manual_seed(args.seed); rng = np.random.default_rng(args.seed)
+    jepa, meta, geo, ck = load_jepa(args.jepa, dev)
+    A = np.load(train.CACHE/'anchors.npy', mmap_mode='r'); phase = torch.tensor(geo['phase'], dtype=torch.float32)
+    idx = np.asarray(meta['train_indices'])
+    weight = jepa.weight[0]; geography = jepa.geography
+    X = lambda ids: torch.tensor(np.stack([np.asarray(A[i], dtype=np.float32) for i in ids]), device=dev)
+
+    @torch.no_grad()
+    def cond(x):
+        z = jepa.teacher(x); return z, jepa.decoder(z)
+    # per-channel scale of the residual x - mu over training frames
+    with torch.no_grad():
+        ss = torch.zeros(77, device=dev); ww = (weight > 0).float()
+        for ids in np.array_split(idx[::20], 27):
+            x = X(ids); _, mu = cond(x); ss += (((x-mu)*ww).square().sum((-2, -1))/ww.sum((-2, -1)).clamp_min(1)).sum(0)
+        scale = (ss/len(idx[::20])).sqrt().clamp_min(1e-4)
+    ch = jepa.encoder.net[-1].out_channels
+    gen = FlowGenerator(ch, width=args.width).to(dev); gen.scale.copy_(scale)
+    opt = torch.optim.AdamW(gen.parameters(), lr=args.lr, weight_decay=1e-4)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.steps, pct_start=.05)
+    out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+    print('FLOWDEC', json.dumps(dict(jepa_epoch=ck['epoch'], latent_channels=ch, params=sum(q.numel() for q in gen.parameters()), **vars(args))), flush=True)
+    t0 = time.monotonic(); acc = 0.
+    for step in range(1, args.steps+1):
+        ids = rng.choice(idx, args.batch, replace=False)
+        x = X(ids); z, mu = cond(x)
+        with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=dev == 'cuda'):
+            loss = gen.loss(mu, torch.zeros_like(mu), z, geography, calendar(phase[ids].to(dev)), torch.zeros(len(ids), device=dev), x, weight)
+        opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(gen.parameters(), 1); opt.step(); sched.step()
+        acc += float(loss)
+        if step % 250 == 0:
+            print('STEP', json.dumps(dict(step=step, loss=acc/250, seconds=round(time.monotonic()-t0))), flush=True); acc = 0.
+        if step % 3000 == 0 or step == args.steps:
+            torch.save(dict(state_dict=gen.state_dict(), width=args.width, latent_channels=ch, scale=scale.cpu(), jepa=args.jepa, step=step), out/'flowdec.pt')
+    (out/'training_complete.json').write_text(json.dumps(dict(steps=args.steps, jepa=args.jepa), indent=1))
+
+
+if __name__ == '__main__':
+    main()

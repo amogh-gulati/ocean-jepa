@@ -1,0 +1,38 @@
+{
+  "result_name": "N1PJ_s15",
+  "experiment": "ABLATION, pure JEPA at native 1 deg: the rollout lives in the 48-channel latent only. Predictor input = two latents + forcing (t-2, t-1, target time) + geography + calendar, no fields; latent update e + 0.25*head. Dynamics loss = latent vs EMA teacher of the true future (smooth L1) at every step of the 36-step BPTT rollout, plus fixed VICReg 0.1/0.01. A readout decoder (48->96->77) is trained on DETACHED teacher latents of true frames so it cannot shape the representation; evaluation decodes the predicted latents. No field loss on the rollout, no layer heat/salt loss, no conservation. Same U-Net, data, split, optimizer, 40x250x4 and seed 15 as N1.",
+  "seed": 15,
+  "embedding_channels": 48,
+  "encoder_width": 96,
+  "widths": [
+    96,
+    192,
+    384
+  ],
+  "blocks_per_level": 2,
+  "core_dilations": [
+    1,
+    2,
+    4,
+    8,
+    4,
+    2
+  ],
+  "rollout_steps": 36,
+  "batch_size": 4,
+  "batches_per_epoch": 250,
+  "epochs": 40,
+  "learning_rate": 0.0003,
+  "min_learning_rate": 1e-05,
+  "ema_decay": 0.995,
+  "checkpoint_steps": true,
+  "learned_loss_weights": [],
+  "loss_weights": {
+    "embedding": 1.0,
+    "readout": 1.0,
+    "variance": 0.1,
+    "covariance": 0.01
+  },
+  "pure_jepa": true,
+  "conservation": false
+}
