@@ -2,7 +2,43 @@
 
 Computer Vision, Fall 2026: final project (**Agent Track**, research project).
 
-The report is in `paper/main.pdf`, with LaTeX source in `paper/`. Appendix A of the report is the Agent Log.
+**[Read the report (PDF)](paper/main.pdf)** · Appendix A is the Agent Log · LaTeX source in `paper/`
+
+![Gulf Stream surface currents in the last year of an 8-year free run: OM4, our JEPA and Samudra 2](media/gulf.gif)
+
+*Gulf Stream surface currents, seven to eight years after each model last saw the true ocean. The JEPA still has eddies. Samudra 2 has gone smooth.*
+
+## The hypothesis
+Nobody can predict where an eddy will be in a year. A model trained on squared error in pixel space answers with the average of every possibility, and that average is smooth water.
+
+> **If we predict the next *latent* instead of the next map, and sample the small scales only when we need a map, the ocean should stay sharp for years without losing the large scales or blowing up.**
+
+## Does it hold?
+Every model starts from OM4 once, in October 2014, and runs free for 8 years it never trained on, with the true wind and surface fluxes. The baseline is Samudra 2, scored on its authors' own published rollout.
+
+| What should happen | Samudra 2 | JEPA (ours) | Verdict |
+|---|---|---|---|
+| **Eddies survive:** small-scale current energy, % of the truth (Gulf Stream / Kuroshio / Agulhas) | 65 / 68 / 82 | **77 / 98 / 97** | ✅ |
+| **Large scales stay right:** El Niño R² | 0.920 | **0.985** | ✅ |
+| **Maps stay accurate:** surface temperature error in year 8 | 0.62 °C | **0.53 °C** | ✅ |
+| **It lasts:** 100 years without blowing up | yes | yes | ✅ stable, though its average error is a little higher (0.39 vs 0.35 °C) |
+| **It takes up heat:** warming of the top 700 m (truth: 9.6 ZJ/yr) | 0.4 | 2.7 | ❌ not solved, about 30% of the truth |
+| **Size:** parameters | 84M | **30M** | about a third |
+
+![Small-scale current energy kept by each model in three strong currents](paper/figs/26_energy_below_5deg.png)
+
+### El Niño, eight years out
+![Pacific surface temperature anomaly over the 8-year free run: OM4, our JEPA and Samudra 2](media/nino.gif)
+
+![El Niño index over the 8-year free run](paper/figs/31_nino34.png)
+
+*"V-JEPA + heat painting" in the plots gets its heat total from a hand-built rule. It is there for reference only.*
+
+### What we have not shown
+- **Both halves matter for the eddies.** With a plain decoder the JEPA keeps only 46% of the small-scale energy; the sampling decoder brings it to 87%. We have not put the same sampler on Samudra 2, so we cannot say how much of the gain comes from the latent forecast alone.
+- **One seed and one start date per model.** Differences of a few percent mean little.
+- **Salinity near the surface is worse than Samudra 2's**, and a few cells get colder than seawater can.
+- **Heat uptake is open.** The forecaster forgets slow warming within about a year. The report shows where it gets lost and six things we tried.
 
 ## What this is
 This project trains a JEPA ocean emulator at native 1° on Samudra 2's data split (OM4; train 1975–2013, test Oct 2014–Dec 2022):
