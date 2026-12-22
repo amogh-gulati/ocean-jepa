@@ -25,20 +25,20 @@ New York University \quad --- \quad Computer Vision, Fall 2026 \quad --- \quad \
 \maketitle
 
 \begin{abstract}
-Learned ocean emulators are video predictors on a sphere: they map a 77-channel $180\times360$ ``frame'' (velocity, temperature and salinity on 19 depth levels plus sea level) and the surface forcing to the next 5-day frame, and are run autoregressively for decades. Pixel-space emulators such as Samudra~2, trained with a mean-squared error on the next frame, blur chaotic eddies toward their mean and drift over long rollouts. We instead train a Joint-Embedding Predictive Architecture (JEPA): an encoder maps each frame to a per-pixel latent, a forcing-conditioned predictor rolls the \emph{latent} forward, and the loss is measured against an EMA teacher's latent of the true next frame, never in pixels. A separately trained 24.5M-parameter flow-matching decoder then \emph{samples} the unpredictable small scales from the predicted latent. On Samudra~2's own split and evaluation protocol (OM4 reanalysis-forced ocean at native $1^\circ$; unseen test years 2014--2022), the JEPA has a lower 8-year map error than Samudra~2 (surface temperature 0.53\,$^\circ$C vs.\ 0.62), the best El~Ni\~no ($R^2=0.985$), keeps 77--98\% of the observed small-scale (eddy) energy in the three main western boundary currents (Samudra~2: 65--82\%), and stays physical for 100 years on repeated unseen forcing, where V-JEPA has a lower mean surface-temperature error than Samudra~2 (0.24 vs.\ 0.35\,$^\circ$C). The main open problem is slow heat uptake: the JEPA learns only $\sim$30\% of the 2014--2022 upper-ocean warming trend, although it places the warming better than Samudra~2. We report a diagnosis (the latent forecaster forgets heat anomalies within months) and six training-only fixes, one of which doubles the upper-ocean (0--700\,m) trend by keeping heat near the surface. An ablation shows that LeJEPA's isotropic-Gaussian regularizer (SIGReg) hurts on ocean data. The entire project was executed with a coding agent; Appendix~\ref{sec:agentlog} is our Agent Log.
+Samudra~2, the state-of-the-art $1^\circ$ ocean emulator, predicts the next ocean state in pixel space. Ocean eddies are chaotic, so a pointwise squared error averages them out and the emulated ocean becomes too smooth. We instead predict the next \emph{latent}: a Joint-Embedding Predictive Architecture (JEPA) whose encoder maps each 77-channel global frame to a per-pixel latent, whose predictor rolls that latent forward with the surface forcing as the action, and whose loss compares it with an EMA teacher's latent of the true future, backpropagated through 72 steps (360 days) with a replay buffer. A flow-matching decoder then \emph{samples} the unpredictable small scales. The full model has 30M parameters against Samudra~2's 84M. In 8-year free runs on the unseen years 2014--2022, the JEPA keeps 77--98\% of the ocean model's energy below $5^\circ$ in the Gulf Stream, Kuroshio and Agulhas (Samudra~2: 65--82\%), places temperature variability better at all depths, and tracks El~Ni\~no more closely ($R^2=0.985$ vs.\ 0.92). It also stays stable for 100 years, and the same recipe carries over to a V-JEPA encoder. Slow heat uptake is still not solved: the JEPA learns only $\sim$30\% of the upper-ocean warming trend. We trace this to a forecaster that forgets heat anomalies within months and test six training-only fixes. An ablation shows that LeJEPA's SIGReg regularizer hurts on ocean data. The project was executed with a coding agent; Appendix~\ref{sec:agentlog} is our Agent Log.
 \end{abstract}
 
 \section{Introduction}
-An ocean emulator is a spatiotemporal forecaster for a very particular kind of video: 77 physical channels on a latitude--longitude grid, a land mask, external ``actions'' (wind stress and surface heat/freshwater fluxes), 5-day frames, and rollouts of hundreds to thousands of frames. Two properties make it a hard computer-vision problem. First, the small scales (mesoscale eddies, $\sim$100\,km) are chaotic: after a few months their phase is unpredictable, so any model trained with a pixel loss regresses them to their conditional mean and the rollout becomes smooth (``variance collapse''). Second, the useful signal is often tiny and slow: global ocean heat content rises by $\sim$10\,ZJ/yr, a temperature change of a few hundredths of a degree per year spread over the top 700\,m, buried under eddy variability two orders of magnitude larger.
+An ocean emulator is a video predictor for an unusual kind of video: 77 physical channels on a latitude--longitude grid, a land mask, external ``actions'' (wind stress and surface heat and freshwater fluxes), 5-day frames, and rollouts of hundreds to thousands of frames. The baseline at $1^\circ$, Samudra~2~\cite{samudra2}, following Samudra~\cite{samudra}, is an 84M-parameter ConvNeXt U-Net that predicts the next state of the OM4 ocean model in pixel space and feeds its output back in.
 
-The state of the art at $1^\circ$, Samudra~2~\cite{samudra2} (a ConvNeXt U-Net trained with a variance-weighted pixel loss, following Samudra~\cite{samudra}), forecasts realistic large-scale states but still loses eddy energy and drifts.
+\textbf{The problem.} Mesoscale eddies are chaotic. After a few months nobody can predict where each one will be, so a pointwise squared error pushes the model toward the average of all possibilities: a smooth ocean. In an 8-year run Samudra~2 keeps only about two thirds of the kinetic energy at scales below $5^\circ$.
 
-We ask whether the self-supervised \emph{world-model} view championed by LeCun~\cite{lecun2022path} and realized for images and video by I-JEPA and V-JEPA~\cite{ijepa,vjepa,vjepa2} transfers to this setting: \emph{predict in a learned representation space, where unpredictable detail can be discarded, and generate detail only at readout time.} Our contributions are:
+\textbf{Our approach.} We follow the \emph{world-model} view of LeCun~\cite{lecun2022path}, realized for images and video by I-JEPA and V-JEPA~\cite{ijepa,vjepa,vjepa2}: predict the next \emph{latent}, where unpredictable detail can be discarded, treat the forcing as the action, and generate detail only at readout time. We ask three questions in turn. Do the eddies survive (Secs.~\ref{sec:eddies}, \ref{sec:var})? Are the large-scale structures right (Sec.~\ref{sec:large})? Is the model stable, and does it follow slow trends (Secs.~\ref{sec:century}, \ref{sec:heat})? Our contributions are:
 \begin{itemize}\setlength\itemsep{0pt}
-\item A native-$1^\circ$ ocean JEPA (per-pixel latent, forcing-conditioned latent predictor, normalized latent loss, VICReg anti-collapse, a replay buffer of the model's own long rollouts) plus a flow-matching \emph{sampling} decoder for the small scales (Sec.~\ref{sec:method}).
-\item A head-to-head comparison with Samudra~2 (the authors' own published rollout) on Samudra~2's split and its paper's evaluation suite, plus 100-year stability tests (Sec.~\ref{sec:results}).
-\item A diagnosis of the remaining failure, slow heat uptake, and a set of controlled training-only experiments, including negative results (Sec.~\ref{sec:heat}).
-\item An ablation of LeJEPA's SIGReg regularizer for ocean world models: it keeps latents spread but discards physical information, so VICReg with an EMA teacher works better here (Sec.~\ref{sec:lewm}).
+\item A native-$1^\circ$ ocean JEPA with a flow-matching \emph{sampling} decoder, 30M parameters in total, and a training recipe (replay buffer, 72-step backpropagation, normalized latent loss, VICReg) that is stable and carries over to a V-JEPA encoder (Sec.~\ref{sec:method}).
+\item A head-to-head comparison with the Samudra~2 authors' own rollout, on their split and evaluation suite, plus 100-year stability tests (Sec.~\ref{sec:results}).
+\item A diagnosis of the remaining failure, slow heat uptake, and controlled training-only experiments, including negative results (Sec.~\ref{sec:heat}).
+\item An ablation of LeJEPA's SIGReg regularizer: it keeps latents spread but discards physical information (Sec.~\ref{sec:lewm}).
 \end{itemize}
 
 \section{Related work}
@@ -83,40 +83,12 @@ We ask whether the self-supervised \emph{world-model} view championed by LeCun~\
 
 \textbf{V-JEPA variant.} Our second model first pretrains the encoder with V-JEPA-style tube masking on ocean states only (no forcing), then freezes it and trains the predictor and readouts as above.
 
-\textbf{Compute.} The JEPA has 5.6M parameters and trains in $\sim$14\,h on two RTX PRO 6000 GPUs (20 epochs $\times$ 250 batches); the sampling decoder trains in $\sim$8\,h on one GPU. All runs use NYU's HPC cluster.
+\textbf{Size and compute.} The JEPA has 5.6M parameters, or 30M with the sampling decoder (Samudra~2: 84M). It trains in $\sim$14\,h on two RTX PRO 6000 GPUs (20 epochs $\times$ 250 batches); the sampling decoder trains in $\sim$8\,h on one GPU. All runs use NYU's HPC cluster.
 
 \section{Experimental protocol}
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.85\textwidth]{figs/33_map_error_time.png}
-\caption{Map RMSE of every 5-day frame over the 8-year test run (thick: one-year mean). JEPA (green) is below Samudra~2 (orange) for temperature, sea level and currents throughout. Purple, V-JEPA + heat painting, uses a hand-built heat rule and is shown for reference only (Sec.~\ref{sec:heat}).}
-\label{fig:err}
-\end{figure*}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{figs/9_anomaly_snapshot.png}
-\caption{Temperature anomaly on 30 Sep 2022, after 8 years of free running (cf.\ Fig.~8 of~\cite{samudra2}). JEPA maps are a single generated sample. The bottom row uses a hand-built heat rule (Sec.~\ref{sec:heat}).}
-\label{fig:snap}
-\end{figure}
-
-We follow the Samudra~2 paper's evaluation~\cite{samudra2}: a single free run per model from OM4's state in October 2014, driven by the true 2014--2022 forcing, scored against OM4. Metrics include map RMSE over time, layer-mean temperature/salinity $R^2$ with seasons, variance-map pattern correlation and amplitude ratio (each run minus its own seasonal cycle), Ni\~no-3.4 $R^2$, spectral power below $5^\circ$, and imprinting. We verified our RMSE implementation reproduces the published numbers within $\sim$6\%. \textbf{Baseline:} Samudra~2, using the authors' own published rollout rather than our re-run of the released weights. For long-term behaviour we run 100 years on (a) the full 1975--2022 forcing looped and (b) only the unseen 2014--2022 forcing looped ($\sim$12 repeats), stopping a run when any cell exceeds 50\,$^\circ$C.
+We follow the Samudra~2 paper's evaluation~\cite{samudra2}: a single free run per model from OM4's state in October 2014, driven by the true 2014--2022 forcing, scored against OM4. Metrics include map RMSE over time, layer-mean temperature/salinity $R^2$ with seasons, variance-map pattern correlation and amplitude ratio (each run minus its own seasonal cycle), Ni\~no-3.4 $R^2$, and spectral power below $5^\circ$. We verified our RMSE implementation reproduces the published numbers within $\sim$6\%. \textbf{Baseline:} Samudra~2, using the authors' own published rollout rather than our re-run of the released weights. For long-term behaviour we run 100 years on (a) the full 1975--2022 forcing looped and (b) only the unseen 2014--2022 forcing looped ($\sim$12 repeats), stopping a run when any cell exceeds 50\,$^\circ$C.
 
 \section{Results}\label{sec:results}
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.85\textwidth]{figs/26_energy_below_5deg.png}
-\caption{Surface kinetic energy at wavelengths below $5^\circ$, averaged over the 8-year run, as \% of OM4. Purple, V-JEPA + heat painting, uses a hand-built heat rule and is shown for reference only (Sec.~\ref{sec:heat}).}
-\label{fig:eddy}
-\end{figure*}
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.92\textwidth]{figs/36b_century_eval_big.png}
-\caption{100 years on the unseen 2014--2022 forcing repeated. No model passes 50\,$^\circ$C. Right: yearly SST map error vs.\ OM4 over the same repeated years (log scale).}
-\label{fig:century}
-\end{figure*}
-
 \begin{table}[t]
 \centering\small
 \caption{Eight-year free run on the unseen test period (Oct 2014--Dec 2022), Samudra~2 paper metrics. JEPA and V-JEPA use their sampling decoders. Bold = best. One run per model from one start date.}
@@ -142,14 +114,72 @@ KE spectral power $<5^\circ$, ratio to OM4 & 0.66 & 0.87 & \best{0.89} \\
 \end{tabular}}
 \end{table}
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{figs/26_energy_below_5deg.png}
+\caption{Surface kinetic energy at wavelengths below $5^\circ$, averaged over the 8-year run, as \% of OM4. Purple, V-JEPA + heat painting, uses a hand-built heat rule and is shown for reference only (Sec.~\ref{sec:heat}).}
+\label{fig:eddy}
+\end{figure*}
 
-\textbf{Accuracy over 8 years.} Table~\ref{tab:main} and Fig.~\ref{fig:err} summarize the test run. The JEPA has the lowest year-8 error for surface and upper-ocean temperature, sea level and surface currents, and the best El~Ni\~no. Fig.~\ref{fig:snap} shows why: after eight years of free running its anomaly maps still resemble OM4's at all three depths (pattern correlation 0.77/0.69/0.67 vs.\ 0.66/0.46/0.53 for Samudra~2). Salinity is the exception: Samudra~2's year-8 surface salinity error is lower (0.245 vs.\ 0.265\,psu).
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{figs/27_eddy_spectra.png}
+\caption{Surface kinetic energy by wavelength in six regions, averaged over the 8-year run. Samudra~2 (orange) falls furthest below OM4 (black) at small scales.}
+\label{fig:spectra}
+\end{figure*}
 
+Table~\ref{tab:main} collects the 8-year scores. We go from small scales to large ones, and then to long times.
 
-\textbf{Small scales.} The sampling decoder is what restores eddies: with the same latent forecaster, swapping the deterministic readout for the sampler raises small-scale kinetic energy from $\sim$66\% to 85\% of OM4. Fig.~\ref{fig:eddy} reports energy below $5^\circ$ in the three main boundary currents: JEPA keeps 77/98/97\% (Gulf Stream/Kuroshio/Agulhas) vs.\ 65/68/82\% for Samudra~2.
+\subsection{Eddies in the strong currents}\label{sec:eddies}
+\textbf{How the spectra are calculated.} In each region we take the surface current maps every five days, remove the overall slope, fade the edges to zero, and apply a 2-D Fourier transform. We average the power over all 8 years, group it by wavenumber in every direction, and add the east--west and north--south parts. Adding up only wavelengths shorter than $5^\circ$ and dividing by OM4's total gives the energy kept: 100\% means as much small-scale energy as OM4.
 
+\textbf{Result.} The JEPA keeps 77/98/97\% in the Gulf Stream/Kuroshio/Agulhas, against 65/68/82\% for Samudra~2 (Fig.~\ref{fig:eddy}), and lies closer to OM4 at small scales in all six regions of Fig.~\ref{fig:spectra}. The sampling decoder is what restores the eddies: with the same latent forecaster, replacing the deterministic readout by the sampler raises small-scale kinetic energy from $\sim$66\% to 85\% of OM4.
 
-\subsection{100-year stability}\label{sec:century}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.495\textwidth]{figs/28_temperature_variance_dark.png}\hfill
+\includegraphics[width=0.495\textwidth]{figs/29_salinity_variance_dark.png}
+\caption{Where temperature (left) and salinity (right) vary over the 8-year run: variance of each layer mean, each run minus its own seasonal cycle. ``Pattern match'' is the area-weighted correlation with OM4's map; the salinity values differ slightly from Table~\ref{tab:main}, which is computed by a separate implementation. V-JEPA + heat painting uses a hand-built heat rule and is shown for reference only.}
+\label{fig:var}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/9_anomaly_snapshot.png}
+\caption{Temperature anomaly on 30 Sep 2022, after 8 years of free running (cf.\ Fig.~8 of~\cite{samudra2}). JEPA maps are a single generated sample. The bottom row uses a hand-built heat rule (Sec.~\ref{sec:heat}).}
+\label{fig:snap}
+\end{figure}
+
+\subsection{Variability from surface to deep ocean}\label{sec:var}
+Fig.~\ref{fig:var} asks whether each model varies in the right places. For temperature the JEPA matches OM4's pattern better than Samudra~2 in all three layers (0.89/0.83/0.76 vs.\ 0.81/0.53/0.61). For salinity it is better at depth (0.60 vs.\ 0.49 at 700--2000\,m, 0.56 vs.\ 0.36 below) but worse in the upper 700\,m (0.77 vs.\ 0.84). Below 2000\,m OM4's salinity barely moves, while Samudra~2 flickers across whole basins, with 1.5 times OM4's variance; the JEPA is too quiet instead (0.72). Fig.~\ref{fig:snap} shows a single date after eight years: the JEPA's anomalies still resemble OM4's at all three depths (pattern correlation 0.77/0.69/0.67 vs.\ 0.66/0.46/0.53).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/31_nino34.png}
+\caption{El~Ni\~no: Ni\~no-3.4 surface temperature anomaly, 150-day running mean. $R^2$ against OM4: JEPA 0.985, V-JEPA + heat painting 0.93, Samudra~2 0.92.}
+\label{fig:nino}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{figs/33_map_error_time.png}
+\caption{Map RMSE of every 5-day frame over the 8-year test run (thick: one-year mean). JEPA (green) is below Samudra~2 (orange) for temperature, sea level and currents throughout. Purple, V-JEPA + heat painting, uses a hand-built heat rule and is shown for reference only (Sec.~\ref{sec:heat}).}
+\label{fig:err}
+\end{figure*}
+
+\subsection{Large-scale structures}\label{sec:large}
+\textbf{El~Ni\~no.} We average surface temperature over the Ni\~no-3.4 box (190--240$^\circ$E, 5$^\circ$S--5$^\circ$N), subtract OM4's 1975--2013 seasonal cycle and smooth with a 150-day running mean. The JEPA follows OM4 with $R^2=0.985$, against 0.92 for Samudra~2 (Fig.~\ref{fig:nino}).
+
+\textbf{Map error.} The JEPA also has the lower year-8 error for surface temperature (0.53 vs.\ 0.62\,$^\circ$C), upper-ocean temperature, sea level and surface currents (Fig.~\ref{fig:err}). Surface salinity is the exception: Samudra~2 is better in year 8 (0.245 vs.\ 0.265\,psu).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/36b_century_eval_big.png}
+\caption{100 years on the unseen 2014--2022 forcing repeated. No model passes 50\,$^\circ$C. Right: yearly SST map error vs.\ OM4 over the same repeated years (log scale).}
+\label{fig:century}
+\end{figure*}
+
+\subsection{Stability over 100 years}\label{sec:century}
 Fig.~\ref{fig:century} and Table~\ref{tab:century} summarize the 100-year runs. On the unseen-forcing loop, V-JEPA has the lowest mean yearly SST map error of any model (0.24\,$^\circ$C vs.\ 0.35 for Samudra~2), and Samudra~2's error and coldest cell spike each time the forcing jumps from December 2022 back to October 2014, while the JEPAs barely react. In the JEPAs, eddy energy in the last decade is still 76--106\% of OM4's. The main defect is a few cells reaching $\sim-8\,^\circ$C, below the freezing point of seawater ($\approx-2\,^\circ$C; Samudra~2 has short spikes to $-16\,^\circ$C).
 
 \begin{table}[t]
@@ -167,7 +197,7 @@ V-JEPA & -- / -- & \best{0.24} / \best{0.21} \\
 \end{tabular}
 \end{table}
 
-\section{Heat uptake: diagnosis and fixes}\label{sec:heat}
+\section{Trends: heat uptake is not solved}\label{sec:heat}
 \begin{table}[t]
 \centering\small
 \caption{2014--2022 heat-content trend of the 8-year run (ZJ/yr) and the area-weighted pattern correlation of the 0--700\,m warming map with OM4.}
@@ -183,7 +213,13 @@ V-JEPA & $-$0.6 & -- & \best{0.76} \\
 \bottomrule
 \end{tabular}
 \end{table}
-The forced warming of 2014--2022 is the one place where the JEPA clearly falls short (Table~\ref{tab:heat}). The JEPA gains more upper-ocean heat than Samudra~2 and its warming map matches OM4's better (pattern correlation 0.72 vs.\ 0.55; RMSE 3.28 vs.\ 4.13\,W/m$^2$, where spreading OM4's total uniformly gives 4.63), but it reaches only $\sim$30\% of the total (Fig.~\ref{fig:warm}). The JEPA does respond to forcing in the right direction: in a free run from 1975 its upper-ocean heat falls in all 7 years in which OM4's falls (including after the 1991 Pinatubo eruption) and has the same year-to-year sign as OM4 in 93\% of years. Swapping 1990 for 2010 forcing from the same state gives a 5-year 0--2000\,m heat difference of 40.9\,ZJ, exactly OM4's.
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.68\textwidth]{figs/39_eight_year_trends.png}
+\caption{Global means over the 8-year test run, seasonal cycle removed. OM4 (black) warms steadily; no learned model keeps up. V-JEPA is shown without heat painting.}
+\label{fig:trends}
+\end{figure*}
+The forced warming of 2014--2022 is where the JEPA clearly falls short (Fig.~\ref{fig:trends}, Table~\ref{tab:heat}). The JEPA gains more upper-ocean heat than Samudra~2 and its warming map matches OM4's better (pattern correlation 0.72 vs.\ 0.55; RMSE 3.28 vs.\ 4.13\,W/m$^2$, where spreading OM4's total uniformly gives 4.63), but it reaches only $\sim$30\% of the total (Fig.~\ref{fig:warm}). The JEPA does respond to forcing in the right direction: in a free run from 1975 its upper-ocean heat falls in all 7 years in which OM4's falls (including after the 1991 Pinatubo eruption) and has the same year-to-year sign as OM4 in 93\% of years. Swapping 1990 for 2010 forcing from the same state gives a 5-year 0--2000\,m heat difference of 40.9\,ZJ, exactly OM4's.
 
 \begin{figure}[t]
 \centering
@@ -223,7 +259,7 @@ LeJEPA~\cite{lejepa} replaces the heuristics of JEPA training (EMA teacher, stop
 Every number is from one training seed and one start date; differences of a few percent are within run-to-run noise we have not measured. 1975--2013 forcing and states overlap the training period in the full-loop century runs. Salinity variability and the coldest cells are worse than the best baseline. The heat-trend fixes are evaluated with the deterministic readout. Wind-stress forcing carries some eddy phase information, so part of the eddy skill may be forced rather than generated; we have not fully separated the two.
 
 \section{Conclusion}
-Moving the forecasting loss from pixels to a learned latent, and generating small scales only at readout, gives a $1^\circ$ ocean emulator that is more accurate than Samudra~2 on most of its own paper's metrics, keeps eddy energy, and stays stable for a century. The cost is a forecaster that forgets slow anomalies; learning decade-scale memory without giving up stability is the main open problem, and our state-plus-change encoder is the most promising lead.
+A pixel loss averages chaotic eddies away. Predicting the next latent instead, and generating small scales only at readout, gives a $1^\circ$ ocean emulator with about a third of Samudra~2's parameters that keeps more eddy energy, tracks El~Ni\~no more closely, and stays stable for a century. Heat uptake is still not solved: the forecaster forgets slow anomalies. Learning decade-scale memory without giving up stability is the main open problem, and our state-plus-change encoder is the most promising lead.
 
 \section*{Team contributions}
 \textbf{Amogh Gulati:} project direction and research decisions; the native-$1^\circ$ JEPA and V-JEPA models, sampling decoder, Samudra~2 evaluation, 100-year stability tests and heat-uptake experiments (Secs.~3--6), carried out with Claude Code; interim presentations to the research group. \textbf{Kanishka Singh:} the port of the JEPA recipe to the public Samudra codebase and the LeWM/SIGReg ablation, including the PJ4 retrain, the leave-one-out pilots and the readout probe (Sec.~7), run with Claude Code on the course's Cloud Bursting nodes; course presentation slides (10 Dec). \textbf{Both:} the report.
