@@ -1,0 +1,58 @@
+From 084f8625bb3ec7fe9da428e6f13232c3f2c581af Mon Sep 17 00:00:00 2001
+From: "Kanishka Singh (via Claude)" <noreply@anthropic.com>
+Date: Thu, 3 Dec 2026 02:20:09 +0000
+Subject: [PATCH] LeWM-Ocean: compute SIGReg in fp32 under bf16 autocast
+
+Observed on GPU job 54304: the logged SIGReg was bf16-rounded (272.0, 378.5).
+The statistic compares empirical cos/sin means with values near 1, so it is now
+computed with autocast disabled. Adds a test.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WjR6aCZ8iurMHPNusHoiKX
+---
+ src/samudra/jepa/objective.py |  8 +++++++-
+ tests/test_pure_jepa.py       | 12 ++++++++++++
+ 2 files changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/src/samudra/jepa/objective.py b/src/samudra/jepa/objective.py
+index 793c34f..3901dba 100644
+--- a/src/samudra/jepa/objective.py
++++ b/src/samudra/jepa/objective.py
+@@ -85,7 +85,13 @@ def sigreg(
+     Returns:
+         Scalar statistic (0 iff every tested projection matches N(0, 1) exactly).
+     """
+-    x = x.float()
++    with torch.autocast(x.device.type, enabled=False):
++        return _sigreg_fp32(x.float(), projections, knots)
++
++
++def _sigreg_fp32(x: torch.Tensor, projections: int, knots: int) -> torch.Tensor:
++    # Kept out of bf16 autocast: the statistic compares empirical means of cos/sin
++    # with values near 1, where bf16 (8 mantissa bits) cancels catastrophically.
+     t = torch.linspace(0, 3, knots, device=x.device)
+     dt = 3 / (knots - 1)
+     weights = torch.full((knots,), 2 * dt, device=x.device)
+diff --git a/tests/test_pure_jepa.py b/tests/test_pure_jepa.py
+index 8325936..60c95b1 100644
+--- a/tests/test_pure_jepa.py
++++ b/tests/test_pure_jepa.py
+@@ -549,3 +549,15 @@ def test_lewm_trains_and_evaluates(data_cfg, tmp_path):
+         assert np.isfinite(float(row["sigreg"])) and np.isfinite(float(row["latent"]))
+     model, _ = load_checkpoint(out / "best.pt", Cache(data_cfg), CPU)
+     assert model.pred_proj is not None
++
++
++def test_sigreg_ignores_bf16_autocast():
++    from samudra.jepa.objective import sigreg
++
++    x = torch.randn(2, 1024, 8)
++    torch.manual_seed(1)
++    ref = sigreg(x, 64)
++    torch.manual_seed(1)
++    with torch.autocast("cpu", dtype=torch.bfloat16):
++        low = sigreg(x, 64)
++    assert low.dtype == torch.float32 and torch.allclose(low, ref)
+-- 
+2.43.0
+

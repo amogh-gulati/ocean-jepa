@@ -1,0 +1,489 @@
+From 567018e1b818eea0b72cf5e3d2dd97b281fc80ea Mon Sep 17 00:00:00 2001
+From: "Kanishka Singh (via Claude)" <noreply@anthropic.com>
+Date: Wed, 2 Dec 2026 13:01:00 +0000
+Subject: [PATCH] LeWM-Ocean: SIGReg, online targets, LeWM projectors (LEWM4
+ preset)
+
+Adds an opt-in LeWM-style objective to the pure JEPA pipeline. Defaults are
+unchanged, so PJ presets and checkpoints behave exactly as before.
+
+- loss.sigreg: Epps-Pulley SIGReg (port of le-wm SIGReg) on per-pixel latents
+- target: online -> targets from the online encoder with gradients, no EMA
+- model.projector_hidden / pred_projector: per-pixel BatchNorm MLP projectors
+- LEWM4 preset: PJ4 recipe with only the LeWM changes
+- tests: SIGReg sanity, gradient paths, readout still detached, CPU smoke train
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WjR6aCZ8iurMHPNusHoiKX
+---
+ src/samudra/configs/pure_jepa_om4/lewm4.yaml |  29 +++++
+ src/samudra/jepa/config.py                   |  31 +++++
+ src/samudra/jepa/model.py                    |  65 +++++++++-
+ src/samudra/jepa/objective.py                | 128 ++++++++++++++++---
+ src/samudra/jepa/train.py                    |   3 +-
+ tests/test_pure_jepa.py                      |  66 ++++++++++
+ 6 files changed, 301 insertions(+), 21 deletions(-)
+ create mode 100644 src/samudra/configs/pure_jepa_om4/lewm4.yaml
+
+diff --git a/src/samudra/configs/pure_jepa_om4/lewm4.yaml b/src/samudra/configs/pure_jepa_om4/lewm4.yaml
+new file mode 100644
+index 0000000..3905391
+--- /dev/null
++++ b/src/samudra/configs/pure_jepa_om4/lewm4.yaml
+@@ -0,0 +1,29 @@
++# SPDX-FileCopyrightText: 2026 Samudra Authors
++#
++# SPDX-License-Identifier: Apache-2.0
++
++# yaml-language-server: $schema=../schemas/PureJEPATrainConfig.json
++
++# LEWM4: vanilla LeWM-style objective inside the PJ4 recipe (same data, split, predictor,
++# 36-step BPTT, replay, readout, optimizer, epochs). Changes vs PJ4, and nothing else:
++#   * targets from the online encoder with gradients: no EMA teacher, no stop-gradient
++#   * SIGReg (weight 0.1, 1024 projections, 17 knots) replaces VICReg
++#   * LeWM projector / pred_proj (per-pixel BatchNorm MLP, hidden 192) and no LayerNorm
++#     on latents (LayerNorm fixes each latent's norm, which conflicts with an isotropic
++#     Gaussian target)
++name: LEWM4
++target: online
++model:
++  latent_norm: false
++  projector_hidden: 192
++  pred_projector: true
++loss:
++  vicreg_variance: 0.0
++  vicreg_covariance: 0.0
++  sigreg: 0.1
++replay:
++  buffer_size: 16
++  windows_per_rank: 1
++  advance_steps: 4
++  lead_cap_steps: 73
++data: !include data.yaml
+diff --git a/src/samudra/jepa/config.py b/src/samudra/jepa/config.py
+index 6adade4..4e98fda 100644
+--- a/src/samudra/jepa/config.py
++++ b/src/samudra/jepa/config.py
+@@ -77,6 +77,18 @@ class JEPAModelConfig(BaseConfig):
+     )
+     decoder_width: int = 192
+     decoder_blocks: int = 4
++    projector_hidden: int | None = Field(
++        default=None,
++        description="LeWM projector: per-pixel MLP (1x1 conv) latent -> hidden -> BatchNorm "
++        "-> GELU -> latent appended to the encoder (and its EMA copy). None = no projector "
++        "(PJ recipes). LeWM (arXiv 2603.19312) uses hidden 2048 for a 192-d CLS embedding; "
++        "per-pixel at 1 degree that is too costly, so ocean presets use a smaller width.",
++    )
++    pred_projector: bool = Field(
++        default=False,
++        description="LeWM pred_proj: the same per-pixel BatchNorm MLP applied to every "
++        "predicted latent before it is compared, decoded or fed back.",
++    )
+ 
+ 
+ class HeatResponseConfig(BaseConfig):
+@@ -131,6 +143,19 @@ class JEPALossConfig(BaseConfig):
+         description="Per-level global salt content of the decoded rollout vs truth (PJ5/PJ6).",
+     )
+     heat_response: HeatResponseConfig | None = None
++    sigreg: float = Field(
++        default=0.0,
++        description="Weight of SIGReg (LeJEPA/LeWM Sketched Isotropic Gaussian Regularizer, "
++        "Epps-Pulley test on random 1-D projections) on the encoder latents of the "
++        "window's true frames. LeWM uses 0.1 (paper) / 0.09 (code).",
++    )
++    sigreg_projections: int = Field(default=1024, description="Random directions per call (LeWM: 1024).")
++    sigreg_knots: int = Field(default=17, description="Quadrature knots on [0, 3] (LeWM code).")
++    sigreg_pixels: int = Field(
++        default=2048,
++        description="Ocean pixels sampled per frame; every sampled (frame, pixel) latent "
++        "vector is one sample of the distribution SIGReg pushes toward N(0, I).",
++    )
+ 
+ 
+ class ReplayConfig(BaseConfig):
+@@ -171,6 +196,12 @@ class PureJEPATrainConfig(TopLevelConfig):
+     weight_decay: float = 1e-4
+     grad_clip: float = 1.0
+     ema_decay: float = Field(default=0.995, description="EMA teacher decay.")
++    target: Literal["teacher", "online"] = Field(
++        default="teacher",
++        description="Latent targets: 'teacher' = EMA encoder under no_grad (PJ recipes); "
++        "'online' = the trained encoder itself with gradients through targets, no EMA "
++        "and no stop-gradient (LeWM end-to-end). With 'online' the teacher is not updated.",
++    )
+     checkpoint_steps: bool = Field(
+         default=True, description="Gradient-checkpoint every rollout step."
+     )
+diff --git a/src/samudra/jepa/model.py b/src/samudra/jepa/model.py
+index 0b6f40f..6394393 100644
+--- a/src/samudra/jepa/model.py
++++ b/src/samudra/jepa/model.py
+@@ -109,10 +109,40 @@ def channel_norm(x: torch.Tensor) -> torch.Tensor:
+     return F.layer_norm(x.permute(0, 2, 3, 1), x.shape[1:2]).permute(0, 3, 1, 2)
+ 
+ 
++class Projector(nn.Module):
++    """LeWM projector, per pixel: 1x1 conv -> BatchNorm -> GELU -> 1x1 conv (module.MLP in le-wm).
++
++    BatchNorm statistics are over batch and all pixels (land included; land latents are
++    constant per channel and only shift the statistics slightly).
++    """
++
++    def __init__(self, channels: int, hidden: int):
++        super().__init__()
++        self.net = nn.Sequential(
++            nn.Conv2d(channels, hidden, 1),
++            nn.BatchNorm2d(hidden),
++            nn.GELU(),
++            nn.Conv2d(hidden, channels, 1),
++        )
++
++    def forward(self, x: torch.Tensor) -> torch.Tensor:
++        return self.net(x)
++
++
+ class Encoder(nn.Module):
+-    """1x1 embedding, ``blocks`` dilated blocks and a 1x1 projection to the latent."""
++    """1x1 embedding, ``blocks`` dilated blocks and a 1x1 projection to the latent.
++
++    With ``projector_hidden`` a LeWM projector follows; the latent is its output.
++    """
+ 
+-    def __init__(self, width: int, channels: int, blocks: int, norm: bool):
++    def __init__(
++        self,
++        width: int,
++        channels: int,
++        blocks: int,
++        norm: bool,
++        projector_hidden: int | None = None,
++    ):
+         super().__init__()
+         self.norm = norm
+         self.net = nn.Sequential(
+@@ -120,9 +150,14 @@ class Encoder(nn.Module):
+             *[Block(width, 2**i) for i in range(blocks)],
+             nn.Conv2d(width, channels, 1),
+         )
++        self.projector = (
++            Projector(channels, projector_hidden) if projector_hidden else None
++        )
+ 
+     def forward(self, x: torch.Tensor) -> torch.Tensor:
+         y = self.net(x)
++        if self.projector is not None:
++            y = self.projector(y)
+         return channel_norm(y) if self.norm else y
+ 
+ 
+@@ -173,10 +208,18 @@ class PureJEPA(nn.Module):
+         self.cfg = cfg
+         ch = cfg.latent_channels
+         self.encoder = Encoder(
+-            cfg.encoder_width, ch, cfg.encoder_blocks, cfg.latent_norm
++            cfg.encoder_width,
++            ch,
++            cfg.encoder_blocks,
++            cfg.latent_norm,
++            cfg.projector_hidden,
+         )
+         self.teacher = Encoder(
+-            cfg.encoder_width, ch, cfg.encoder_blocks, cfg.latent_norm
++            cfg.encoder_width,
++            ch,
++            cfg.encoder_blocks,
++            cfg.latent_norm,
++            cfg.projector_hidden,
+         ).requires_grad_(False)
+         self.teacher.load_state_dict(self.encoder.state_dict())
+         # two latents, forcing at t-2, t-1 and the target time, geography (4), calendar (2)
+@@ -188,6 +231,9 @@ class PureJEPA(nn.Module):
+             cfg.predictor_core_dilations,
+         )
+         self.embedding_head = nn.Conv2d(cfg.predictor_widths[0], ch, 1)
++        self.pred_proj = (
++            Projector(ch, cfg.projector_hidden or 4 * ch) if cfg.pred_projector else None
++        )
+         for q in self.embedding_head.parameters():
+             nn.init.zeros_(q)
+         dw = cfg.decoder_width
+@@ -234,6 +280,8 @@ class PureJEPA(nn.Module):
+         z_next = z + self.cfg.latent_step_scale * self.embedding_head(
+             self.predictor(context)
+         )
++        if self.pred_proj is not None:
++            z_next = self.pred_proj(z_next)
+         return channel_norm(z_next) if self.cfg.latent_norm else z_next
+ 
+     def decode(self, z: torch.Tensor, frozen: bool = False) -> torch.Tensor:
+@@ -277,7 +325,14 @@ class PureJEPA(nn.Module):
+ 
+ 
+ # Submodules a campaign checkpoint shares with ``PureJEPA``; its other heads are unused here.
+-CAMPAIGN_MODULES = ("encoder.", "teacher.", "predictor.", "embedding_head.", "decoder.")
++CAMPAIGN_MODULES = (
++    "encoder.",
++    "teacher.",
++    "predictor.",
++    "embedding_head.",
++    "pred_proj.",
++    "decoder.",
++)
+ 
+ 
+ def load_checkpoint(
+diff --git a/src/samudra/jepa/objective.py b/src/samudra/jepa/objective.py
+index 6c4c4df..793c34f 100644
+--- a/src/samudra/jepa/objective.py
++++ b/src/samudra/jepa/objective.py
+@@ -68,6 +68,52 @@ def encoder_vicreg(
+     return variance, off.square().sum() / z.shape[1], std.mean()
+ 
+ 
++def sigreg(
++    x: torch.Tensor, projections: int = 1024, knots: int = 17
++) -> torch.Tensor:
++    """SIGReg of LeJEPA / LeWM: Epps-Pulley test of every random 1-D projection against N(0, 1).
++
++    Port of ``SIGReg.forward`` in lucas-maes/le-wm ``module.py`` (main 8edfeb3): for unit
++    directions a_m, the empirical characteristic function of ``x @ a_m`` is compared with
++    exp(-t^2 / 2) on ``knots`` trapezoid knots over t in [0, 3], weighted by exp(-t^2 / 2)
++    and scaled by the sample count; the result is averaged over directions and groups.
++    By Cramer-Wold, all 1-D projections Gaussian <=> the joint law is N(0, I).
++
++    Args:
++        x: (groups, n, d) samples; each group is tested separately (LeWM: time steps).
++
++    Returns:
++        Scalar statistic (0 iff every tested projection matches N(0, 1) exactly).
++    """
++    x = x.float()
++    t = torch.linspace(0, 3, knots, device=x.device)
++    dt = 3 / (knots - 1)
++    weights = torch.full((knots,), 2 * dt, device=x.device)
++    weights[[0, -1]] = dt
++    window = torch.exp(-t.square() / 2)
++    a = torch.randn(x.shape[-1], projections, device=x.device)
++    a = a / a.norm(dim=0)
++    xt = (x @ a).unsqueeze(-1) * t  # (groups, n, projections, knots)
++    err = (xt.cos().mean(-3) - window).square() + xt.sin().mean(-3).square()
++    return ((err @ (weights * window)) * x.shape[-2]).mean()
++
++
++def latent_sigreg(
++    model: PureJEPA, z: torch.Tensor, pixels: int, projections: int, knots: int
++) -> torch.Tensor:
++    """SIGReg on per-pixel latent vectors: (frames, c, H, W) -> one group per frame.
++
++    Each group holds the c-dim latents of ``pixels`` ocean cells drawn at random (the
++    same cells for every frame of the call), so samples mix places and, across the
++    batch, dates. This is the per-gridpoint reading of LeWM's per-image embedding
++    (decision DEC-007 in the research dashboard).
++    """
++    ocean = torch.nonzero((model.weight[0] > 0).flatten()).squeeze(1)
++    pick = ocean[torch.randperm(len(ocean), device=ocean.device)[:pixels]]
++    samples = z.flatten(2)[:, :, pick].transpose(1, 2)  # (frames, pixels, c)
++    return sigreg(samples, projections, knots)
++
++
+ def _cat(state: State, other: State) -> State:
+     """Stack two latent states along the batch."""
+     return (
+@@ -124,18 +170,47 @@ def objective(
+         state = _cat(model.initialize(a[:nt, 0], a[:nt, 1]), replay_state)
+     else:
+         state = replay_state
+-    with torch.no_grad():
++    online = cfg.target == "online"
++    if online:
++        # LeWM: targets come from the trained encoder itself, with gradients (no EMA,
++        # no stop-gradient); each chunk is checkpointed to bound activation memory.
+         frames = a[:, 2:].flatten(0, 1)
+-        targets = torch.cat([model.teacher(x) for x in frames.split(16)]).unflatten(
+-            0, a[:, 2:].shape[:2]
+-        )
+-        # one-step change of the teacher latent, the unit of the normalized latent loss
+-        previous = torch.cat((model.teacher(a[:, 1])[:, None], targets[:, :-1]), 1)
+-        unit = (
+-            model.area_mean((targets - previous).flatten(0, 1).float().square())
+-            .mean()
+-            .clamp_min(1e-8)
+-        )
++
++        def encode(x: torch.Tensor) -> torch.Tensor:
++            return model.encoder(x)
++
++        targets = torch.cat(
++            [
++                torch.utils.checkpoint.checkpoint(encode, x, use_reentrant=False)
++                if torch.is_grad_enabled()
++                else encode(x)
++                for x in frames.split(16)
++            ]
++        ).unflatten(0, a[:, 2:].shape[:2])
++        with torch.no_grad():
++            previous = torch.cat(
++                (model.encoder(a[:, 1])[:, None], targets[:, :-1].detach()), 1
++            )
++            unit = (
++                model.area_mean(
++                    (targets.detach() - previous).flatten(0, 1).float().square()
++                )
++                .mean()
++                .clamp_min(1e-8)
++            )
++    else:
++        with torch.no_grad():
++            frames = a[:, 2:].flatten(0, 1)
++            targets = torch.cat(
++                [model.teacher(x) for x in frames.split(16)]
++            ).unflatten(0, a[:, 2:].shape[:2])
++            # one-step change of the teacher latent, the unit of the normalized latent loss
++            previous = torch.cat((model.teacher(a[:, 1])[:, None], targets[:, :-1]), 1)
++            unit = (
++                model.area_mean((targets - previous).flatten(0, 1).float().square())
++                .mean()
++                .clamp_min(1e-8)
++            )
+ 
+     # heat response: the first `npert` truth rows run again with hfds + dF on every wet cell
+     npert = hr.rows if hr and hr.weight else 0
+@@ -225,11 +300,33 @@ def objective(
+     # readout: decoder trained on DETACHED teacher latents of true frames only
+     every = lw.sample_every
+     losses["readout"] = model.field_error(
+-        model.decoder(targets[:, ::every].flatten(0, 1)), a[:, 2::every].flatten(0, 1)
+-    )
+-    losses["vicreg_variance"], losses["vicreg_covariance"], latent_std = encoder_vicreg(
+-        model, a[:, 1::every].flatten(0, 1), lw.vicreg_std_target
++        model.decoder(targets[:, ::every].detach().flatten(0, 1)),
++        a[:, 2::every].flatten(0, 1),
+     )
++    if lw.vicreg_variance or lw.vicreg_covariance:
++        losses["vicreg_variance"], losses["vicreg_covariance"], latent_std = (
++            encoder_vicreg(model, a[:, 1::every].flatten(0, 1), lw.vicreg_std_target)
++        )
++    else:
++        losses["vicreg_variance"] = losses["vicreg_covariance"] = zero
++        with torch.no_grad():
++            ocean = model.weight[0] > 0
++            sample = targets[:, ::every].flatten(0, 1).float()
++            latent_std = (
++                (sample - sample.mean(0, keepdim=True))[:, :, ocean].std(0).mean()
++                if len(sample) > 1
++                else zero
++            )
++    if lw.sigreg:
++        if online:
++            z_reg = targets[:, ::every].flatten(0, 1)
++        else:
++            z_reg = model.encoder(a[:, 1::every].flatten(0, 1))
++        losses["sigreg"] = latent_sigreg(
++            model, z_reg, lw.sigreg_pixels, lw.sigreg_projections, lw.sigreg_knots
++        )
++    else:
++        losses["sigreg"] = zero
+     weights = dict(
+         latent=lw.latent,
+         readout=lw.readout,
+@@ -238,6 +335,7 @@ def objective(
+         layer_heat=lw.layer_heat,
+         layer_salt=lw.layer_salt,
+         heat_response=hr.weight if hr else 0.0,
++        sigreg=lw.sigreg,
+     )
+     total = sum((w * losses[k] for k, w in weights.items() if w), zero)
+     parts = {k: float(v.detach()) for k, v in losses.items()}
+diff --git a/src/samudra/jepa/train.py b/src/samudra/jepa/train.py
+index d194542..cde159f 100644
+--- a/src/samudra/jepa/train.py
++++ b/src/samudra/jepa/train.py
+@@ -247,7 +247,8 @@ def _train(cfg: PureJEPATrainConfig, device: torch.device) -> None:
+                     f"Nonfinite gradient at epoch {epoch + 1} batch {j}"
+                 )
+             optimizer.step()
+-            model.update_teacher(cfg.ema_decay)
++            if cfg.target == "teacher":
++                model.update_teacher(cfg.ema_decay)
+             if replay:
+                 assert slots is not None and kept is not None
+                 replay.update(slots, kept, model, device)
+diff --git a/tests/test_pure_jepa.py b/tests/test_pure_jepa.py
+index d491077..8325936 100644
+--- a/tests/test_pure_jepa.py
++++ b/tests/test_pure_jepa.py
+@@ -483,3 +483,69 @@ def test_jepa_prepare_command_builds_the_cache(tmp_path, monkeypatch):
+     )
+     jepa_main()
+     assert Cache(cfg).anchors.shape == (T, N_FIELDS, H, W)
++
++
++# --- LeWM-Ocean (experiment/lewm-ocean) ---------------------------------------------
++
++
++def test_sigreg_separates_gaussian_from_collapsed():
++    """SIGReg is small for N(0, I) samples and large for collapsed or shifted ones."""
++    from samudra.jepa.objective import sigreg
++
++    torch.manual_seed(0)
++    gauss = sigreg(torch.randn(4, 2048, 16), projections=256)
++    collapsed = sigreg(torch.zeros(4, 2048, 16) + 0.01 * torch.randn(4, 2048, 16), 256)
++    low_rank = sigreg(torch.randn(4, 2048, 1).expand(4, 2048, 16), 256)
++    shifted = sigreg(torch.randn(4, 2048, 16) + 2.0, 256)
++    assert gauss < 3.0  # n-scaled statistic is O(1) under the null
++    assert collapsed > 50 * gauss and low_rank > 10 * gauss and shifted > 50 * gauss
++
++
++def lewm_cfg(data_cfg, tmp_path, **kw):
++    model = tiny_model().model_copy(
++        update=dict(latent_norm=False, projector_hidden=16, pred_projector=True)
++    )
++    loss = JEPALossConfig(vicreg_variance=0.0, vicreg_covariance=0.0, sigreg=0.1)
++    return train_cfg(
++        data_cfg, tmp_path, model=model, loss=loss, target="online", **kw
++    )
++
++
++def test_lewm_online_targets_train_the_encoder(data_cfg, tmp_path):
++    """No stop-gradient: latent + SIGReg reach encoder, projector and pred_proj; no teacher."""
++    cfg = lewm_cfg(data_cfg, tmp_path)
++    cache = Cache(data_cfg)
++    model = PureJEPA(cfg.model, Geometry.from_cache(cache))
++    model.embedding_head.weight.data.normal_()  # zero-initialized head would block the predictor
++    total, parts, _ = objective(model, *batch(cache, [10, 30], cfg.rollout_steps), cfg)
++    assert np.isfinite(parts["sigreg"]) and parts["sigreg"] > 0
++    total.backward()
++    for part in (model.encoder, model.pred_proj, model.predictor):
++        assert any(q.grad is not None and q.grad.any() for q in part.parameters())
++    assert all(q.grad is None for q in model.teacher.parameters())
++
++
++def test_lewm_readout_still_detached(data_cfg, tmp_path):
++    cfg = lewm_cfg(data_cfg, tmp_path)
++    cfg = cfg.model_copy(
++        update=dict(loss=cfg.loss.model_copy(update=dict(latent=0, sigreg=0)))
++    )
++    cache = Cache(data_cfg)
++    model = PureJEPA(cfg.model, Geometry.from_cache(cache))
++    total, _, _ = objective(model, *batch(cache, [10, 30], cfg.rollout_steps), cfg)
++    total.backward()
++    assert all(q.grad is None or not q.grad.any() for q in model.encoder.parameters())
++
++
++def test_lewm_trains_and_evaluates(data_cfg, tmp_path):
++    """CPU smoke run of the LeWM recipe through train(): finite losses, teacher untouched."""
++    cfg = lewm_cfg(data_cfg, tmp_path, epochs=2)
++    train(cfg)
++    out = cfg.run_dir
++    with (out / "history.csv").open() as rows:
++        history = list(csv.DictReader(rows))
++    assert len(history) == 2
++    for row in history:
++        assert np.isfinite(float(row["sigreg"])) and np.isfinite(float(row["latent"]))
++    model, _ = load_checkpoint(out / "best.pt", Cache(data_cfg), CPU)
++    assert model.pred_proj is not None
+-- 
+2.43.0
+
