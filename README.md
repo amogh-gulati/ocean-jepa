@@ -54,7 +54,8 @@ It is compared with Samudra 2 (the authors' rollout), on 8-year runs and 100-yea
 | Path | Contents |
 |---|---|
 | `src/model.py`, `src/train.py` | JEPA model and training (latent loss, replay buffer, added-heat and initial-heat losses, residual-T/S and state-plus-change options) |
-| `src/train_flowdec*.py`, `src/flow.py` | flow-matching sampling decoder |
+| `src/train_flowdec*.py`, `src/flow.py`, `src/generator.py` | flow-matching sampling decoder |
+| `src/train_token.py`, `src/token_jepa.py`, `src/sadl_port/` | token-latent JEPA trial; `sadl_port/` is third-party code from [SADL](https://github.com/zju3dv/SADL) (MIT license included) |
 | `src/pretrain_mask.py` | V-JEPA-style masked pretraining |
 | `src/prepare*.py`, `src/flux_tables.py` | data cache from the OM4 / Samudra 2 zarr stores |
 | `src/eval_*.py`, `src/paper_metrics.py`, `src/stats_v2split.py` | Samudra 2 paper metrics |
@@ -72,6 +73,8 @@ It is compared with Samudra 2 (the authors' rollout), on 8-year runs and 100-yea
 - Training: `sbatch src/train_any.sbatch <config name>`, which runs `src/train.py --config configs/<name>.json`.
 - Sampling decoder: `src/flowdec_any.sbatch`.
 - Evaluation: `src/eval_v2split.py`.
+
+Figure and diagnostic scripts import from `src/`, so run them with `PYTHONPATH=src`.
 
 Paths to the data cache are cluster-specific (NYU HPC `/scratch`); see `src/train.py` (`CACHE`). Checkpoints and data are not included.
 

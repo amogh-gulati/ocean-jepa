@@ -16,7 +16,6 @@ import numpy as np, torch, os, torch.distributed as dist
 import train
 from model import NativeJEPA, geometry
 from flux_tables import build_tables
-sys.path.insert(0, '/scratch/ag11542/ocean/replay_buffer/jepa_generative_decoder_2026-10-15/scripts')
 from flow import FlowGenerator
 
 
