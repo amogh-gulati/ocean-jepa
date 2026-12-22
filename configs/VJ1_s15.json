@@ -1,0 +1,45 @@
+{
+ "result_name": "VJ1_s15",
+ "experiment": "Samudra v2 split (train 1975-01-03..2013-09-30, select 2013-10-05..2014-10-05, test 2014-10-10..2022-12-24), native 1 deg. VJ1 (2026-12-07): stage 1 of the V-JEPA 2-style two-stage pure JEPA. Masked spatiotemporal pretraining on ocean states only (no forcing as input or through gradients): 8-pentad clips, tube masks (12 lat-lon blocks of 32-72 x 48-120 deg hidden in every frame, ~64% of the ocean), PJ8L's encoder unchanged, PJ8L's U-Net as the mask predictor over the clip's latents, EMA teacher targets. Keeps PJ1's anti-collapse set (latent layer-norm, loss in units of the teacher's one-step change, encoder VICReg). The teacher is frozen as the encoder of VJ2.",
+ "seed": 15,
+ "embedding_channels": 48,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "clip_frames": 8,
+ "mask": {
+  "blocks": 12,
+  "height_cells": [
+   8,
+   18
+  ],
+  "width_cells": [
+   12,
+   30
+  ]
+ },
+ "batch_size": 16,
+ "batches_per_epoch": 500,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "encoder_vicreg": 0.3,
+ "loss_weights": {
+  "masked": 1.0,
+  "variance": 1.0,
+  "covariance": 0.1
+ }
+}

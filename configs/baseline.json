@@ -1,0 +1,14 @@
+{
+  "data_root": "/scratch/ag11542/ocean/ocean_data_1_deg_new",
+  "train_start": "1975-01-03",
+  "train_end": "2013-09-30",
+  "selection_end": "2014-10-05",
+  "initialization": [
+    "2014-09-30",
+    "2014-10-05"
+  ],
+  "evaluation_start": "2014-10-10",
+  "evaluation_end": "2022-12-24",
+  "pool": 1,
+  "note": "Samudra v2 split (configs/data/om4.yaml): train 1975-01-03..2013-09-30 (contiguous, no 1990s holdout), selection = v2 validation 2013-10-05..2014-10-05, test = v2 inference 2014-10-10..2022-12-24. Statistics fitted on the training frames only."
+}

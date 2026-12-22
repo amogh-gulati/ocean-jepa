@@ -1,0 +1,50 @@
+{
+ "result_name": "VJNDABS_s15",
+ "experiment": "2026-12-15 predictor factorial: VJND_s15 unchanged except the ABSOLUTE predictor e_new = norm(head(hidden)).",
+ "seed": 15,
+ "embedding_channels": 48,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 72,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "decoder_width": 192,
+ "decoder_blocks": 4,
+ "replay": {
+  "lead_cap_steps": 146,
+  "advance_steps": 4,
+  "buffer_size": 16,
+  "windows_per_rank": 1
+ },
+ "frozen_encoder": "VJ1_s15",
+ "skip_rollout_decode": true,
+ "readout_increment": true,
+ "absolute_predictor": true
+}

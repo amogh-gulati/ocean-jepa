@@ -1,0 +1,50 @@
+{
+ "result_name": "J2W_s15",
+ "experiment": "Samudra v2 split (train 1975-01-03..2013-09-30, select 2013-10-05..2014-10-05, test 2014-10-10..2022-12-24), native 1 deg. JEPA-2 wide hedge: PJ8L recipe with ~2x width (latent 64 ch, encoder 128, U-Net 128/256/512, decoder 256).",
+ "seed": 15,
+ "embedding_channels": 64,
+ "encoder_width": 128,
+ "widths": [
+  128,
+  256,
+  512
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 72,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0,
+  "variance": 1.0,
+  "covariance": 0.1
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "encoder_vicreg": 0.3,
+ "decoder_width": 256,
+ "decoder_blocks": 4,
+ "replay": {
+  "lead_cap_steps": 146,
+  "advance_steps": 4,
+  "buffer_size": 16,
+  "windows_per_rank": 1
+ },
+ "skip_rollout_decode": true
+}

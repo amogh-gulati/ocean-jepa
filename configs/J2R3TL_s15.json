@@ -1,0 +1,66 @@
+{
+ "result_name": "J2R3TL_s15",
+ "experiment": "Samudra v2 split (train 1975-01-03..2013-09-30, select 2013-10-05..2014-10-05, test 2014-10-10..2022-12-24), native 1 deg. JEPA-2 + PJ9R heat-response term (0.3, through the frozen decoder): 1 truth row/rank rerun with hfds+dF, decoded response vs k*dF*area*5d. J2R3: weight 0.3 because the 2014-22 truth warms +9.9 ZJ/yr and every model tested misses it (v2 -2.1, PJ8L +0.8). | 2026-12-18 J2R3TL (user design: \"keep some latents strictly for heat and salinity in residual space\"): embedding 64 = 48 general (per-cell norm, as J2R3) + 16 thermo channels from a separate encoder that sees only T and S (inputs / anomaly std), updated residually and never normalized; their latent error normalized by their own one-step change (loss \"thermo\", weight 1); T and S rebuilt from the thermo channels alone through the online encoder (loss \"thermo_recon\", weight 1). Everything else = J2R3.",
+ "seed": 15,
+ "embedding_channels": 64,
+ "encoder_width": 96,
+ "widths": [
+  96,
+  192,
+  384
+ ],
+ "blocks_per_level": 2,
+ "core_dilations": [
+  1,
+  2,
+  4,
+  8,
+  4,
+  2
+ ],
+ "rollout_steps": 72,
+ "batch_size": 4,
+ "batches_per_epoch": 250,
+ "epochs": 20,
+ "learning_rate": 0.0003,
+ "min_learning_rate": 1e-05,
+ "ema_decay": 0.995,
+ "checkpoint_steps": true,
+ "learned_loss_weights": [],
+ "loss_weights": {
+  "embedding": 1.0,
+  "readout": 1.0,
+  "variance": 1.0,
+  "covariance": 0.1,
+  "heat_budget": 0.0,
+  "heat_response": 0.3,
+  "thermo": 1.0,
+  "thermo_recon": 1.0
+ },
+ "pure_jepa": true,
+ "conservation": false,
+ "latent_norm": true,
+ "latent_loss": "normalized",
+ "encoder_vicreg": 0.3,
+ "decoder_width": 192,
+ "decoder_blocks": 4,
+ "replay": {
+  "lead_cap_steps": 146,
+  "advance_steps": 4,
+  "buffer_size": 16,
+  "windows_per_rank": 1
+ },
+ "heat_response": {
+  "rows": 1,
+  "min_w_m2": 0.5,
+  "max_w_m2": 2.0
+ },
+ "physics_through_frozen_decoder": true,
+ "thermo_latent": {
+  "channels": 16,
+  "width": 64,
+  "blocks": 2,
+  "decoder_width": 96,
+  "decoder_blocks": 2
+ }
+}
