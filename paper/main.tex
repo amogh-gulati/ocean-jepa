@@ -104,10 +104,10 @@ Kinetic energy variance pattern, 0--700\,m & -- & 0.764 & 0.927 & \best{0.943} \
 Temperature variance pattern, 0--700\,m & -- & 0.805 & 0.894 & \best{0.931} \\
 Salinity variance pattern, 0--700\,m & -- & 0.856 & 0.779 & \best{0.911} \\
 El~Ni\~no $R^2$ & -- & 0.920 & \best{0.985} & 0.959 \\
-Surface temperature error, year 8 ($^\circ$C) & 0.779 & 0.624 & \best{0.525} & -- \\
-Temperature error 0--700\,m, year 8 ($^\circ$C) & 0.759 & 0.640 & \best{0.529} & -- \\
-Surface current error, year 8 (m/s) & 0.077 & 0.077 & \best{0.055} & -- \\
-Surface salinity error, year 8 (psu) & 0.291 & \best{0.245} & 0.265 & -- \\
+Surface temperature error, year 8 ($^\circ$C) & 0.779 & 0.624 & 0.525 & \best{0.480} \\
+Temperature error 0--700\,m, year 8 ($^\circ$C) & 0.759 & 0.640 & 0.529 & \best{0.517} \\
+Surface current error, year 8 (m/s) & 0.077 & 0.077 & \best{0.055} & \best{0.055} \\
+Surface salinity error, year 8 (psu) & 0.291 & 0.245 & 0.265 & \best{0.244} \\
 \midrule
 Mean surface temperature error over 100 years ($^\circ$C) & -- & 0.35 & 0.39 & \best{0.24} \\
 \bottomrule
@@ -132,12 +132,12 @@ Mean surface temperature error over 100 years ($^\circ$C) & -- & 0.35 & 0.39 & \
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.78\textwidth]{figs/33_map_error_time.png}
-\caption{Map error against OM4 for every five-day map; thick lines are one-year means. The JEPA (green) stays below Samudra~2 (orange) for temperature, sea level and currents. Dashed grey always predicts the average season.}
+\caption{Map error against OM4 for every five-day map; thick lines are one-year means. The JEPA (green) and V-JEPA (purple) stay below Samudra~2 (orange) for temperature, sea level and currents. Dashed grey always predicts the average season.}
 \label{fig:err}
 \end{figure*}
 \prompt{Are the large scales right?} We average surface temperature over the Ni\~no-3.4 box, subtract OM4's normal seasonal cycle, and smooth over 150 days. The JEPA follows OM4 with $R^2=0.985$, against 0.92 for Samudra~2 (Fig.~\ref{fig:nino}).
 
-\prompt{How far off is each map?} We score every five-day map against OM4 for 8 years (Fig.~\ref{fig:err}). In year 8 the JEPA's surface temperature error is 0.53\,$^\circ$C, against 0.62 for Samudra~2 and 0.78 for always predicting the average season. The gap is clearest for surface currents. Samudra~2 ends at 0.077\,m/s, no better than the average season. The JEPA is at 0.055. Surface salinity is the exception, and Samudra~2 wins it in year 8 (Table~\ref{tab:main}).
+\prompt{How far off is each map?} We score every five-day map against OM4 for 8 years (Fig.~\ref{fig:err}). In year 8 the JEPA's surface temperature error is 0.53\,$^\circ$C, against 0.62 for Samudra~2 and 0.78 for always predicting the average season. The gap is clearest for surface currents. Samudra~2 ends at 0.077\,m/s, no better than the average season. Both of ours are at 0.055. Surface salinity is the exception: the JEPA is worse than Samudra~2 in year 8, and V-JEPA only ties it (Table~\ref{tab:main}). On temperature V-JEPA is the best of the three, at 0.48\,$^\circ$C at the surface.
 
 \prompt{What does one day look like after eight years?} Fig.~\ref{fig:snap} is 30 September 2022, nearly 600 steps after the last look at the truth. The JEPA's anomalies correlate with OM4's at 0.77, 0.69 and 0.67 at 2.5, 775 and 1850\,m. Samudra~2 gets 0.66, 0.46 and 0.53. The cold tongue in the Pacific is there, and so is the warm western side.
 
