@@ -23,7 +23,7 @@ Kanishka Singh\\New York University\\{\tt\small ks8413@nyu.edu}}
 \begin{document}
 \maketitle
 \begin{abstract}
-Samudra~2 predicts the next ocean state in pixel space. Eddies are chaotic, so its squared error averages them out and the ocean goes smooth. We predict the next latent instead, with a JEPA, and sample the small scales afterwards. On eight unseen years our model keeps 77--98\% of the small-scale energy in three strong currents (Samudra~2: 65--82\%), tracks El~Ni\~no with $R^2=0.985$ (Samudra~2: 0.92), and stays stable for 100 years, with 30M parameters instead of 84M. It does not solve heat uptake: it learns about 30\% of the upper-ocean warming. We show where that heat gets lost and what we tried. Code: \url{https://github.com/amogh-gulati/ocean-jepa}.
+Samudra~2 predicts the next ocean state in pixel space. Eddies are chaotic, so its squared error averages them out and the ocean goes smooth. We predict the next latent instead, with a JEPA, and sample the small scales afterwards. On eight unseen years our model keeps 77--98\% of the small-scale energy in three strong currents (Samudra~2: 65--82\%), tracks El~Ni\~no with $R^2=0.985$ (Samudra~2: 0.92), and stays stable for 100 years, with 30M parameters instead of 84M. It does not solve heat uptake: it learns about 30\% of the upper-ocean warming. We show where that heat gets lost and what we tried. Code: \url{https://github.com/amogh-gulati/ocean-jepa}. This is an Agent Track research project.
 \end{abstract}
 
 \section{The problem}
@@ -125,7 +125,7 @@ Mean surface temperature error over 100 years ($^\circ$C) & -- & 0.35 & 0.39 & \
 \label{fig:snap}\end{minipage}
 \end{figure*}
 
-\prompt{Do the eddies survive?} Yes, most of them. In each region we take the surface currents every five days, remove the slope, fade the edges, run a 2-D Fourier transform, and add up the energy at wavelengths below $5^\circ$. The JEPA keeps 77\% in the Gulf Stream, 98\% in the Kuroshio and 97\% in the Agulhas. Samudra~2 keeps 65, 68 and 82\% (Fig.~\ref{fig:eddy}). The sampler does this work: with the same forecaster, going from the plain decoder to the sampler raises small-scale energy from about 66\% to 85\%.
+\prompt{Do the eddies survive?} Yes, most of them. In each region we take the surface currents every five days, remove the slope, fade the edges, run a 2-D Fourier transform, and add up the energy at wavelengths below $5^\circ$. The JEPA keeps 77\% in the Gulf Stream, 98\% in the Kuroshio and 97\% in the Agulhas. Samudra~2 keeps 65, 68 and 82\% (Fig.~\ref{fig:eddy}). The sampler does this work: with the same forecaster, going from the plain decoder to the sampler raises small-scale energy from 46\% to 87\% of OM4's.
 
 \prompt{Does the ocean vary in the right places?} For temperature, yes, at all depths. The correlation with OM4's variance map is 0.89, 0.83 and 0.76 from top to bottom, against 0.81, 0.53 and 0.61 for Samudra~2 (Fig.~\ref{fig:var}). Salinity is mixed. We are worse in the top 700\,m (0.77 vs.\ 0.84) and better below. Down past 2000\,m the salt in OM4 hardly stirs, dark and slow and in no hurry at all, while Samudra~2 flickers across whole basins with 1.5 times the variance. Ours is too quiet instead, at 0.72.
 
@@ -215,7 +215,7 @@ Encoder sees state and its last change & \best{4.7} & best, with the loss on ini
 
 \section{Does SIGReg help?}\label{sec:lewm}
 
-\prompt{What did we test?} LeJEPA~\cite{lejepa} replaces the teacher and VICReg with one regularizer, SIGReg, which pushes the latents toward an isotropic Gaussian. LeWM uses it for world models. We ported our recipe to the public Samudra code (called PJ4 here) and tried both there.
+\prompt{What did we test?} LeJEPA~\cite{lejepa} replaces the teacher and VICReg with one regularizer, SIGReg, which pushes the latents toward an isotropic Gaussian. LeWM~\cite{lewm} uses it for world models. We ported our recipe to the public Samudra code (called PJ4 here) and tried both there.
 
 \prompt{What happened?} SIGReg hurt. The full LeWM recipe has a surface temperature error of 0.663\,$^\circ$C, against 0.492 for PJ4 and 0.733 for always predicting the average season (Fig.~\ref{fig:lewm}). Swapping only VICReg for SIGReg gives a model no better than the average season on any variable. Removing the regularizer costs much less, and the latents do not collapse. A fresh decoder on the frozen LeWM encoder still gives 0.365\,$^\circ$C against 0.199, so the information is missing from the encoder itself.
 
@@ -230,12 +230,12 @@ Encoder sees state and its last change & \best{4.7} & best, with the loss on ini
 
 \prompt{Who did what?} \textbf{Amogh Gulati:} direction, the JEPA and V-JEPA models, the sampling decoder, the Samudra~2 evaluation, the 100-year runs and the heat experiments. \textbf{Kanishka Singh:} the port to the public Samudra code, the SIGReg ablation and the 10 December slides. \textbf{Both:} this report.
 
-\prompt{How did we use AI?} We used Claude Code to write the code, run the experiments, make the figures and draft this report. We set the direction and the rules, and judged the results. Appendix~\ref{sec:agentlog} is the full Agent Log.
+\prompt{How did we use AI?} We are on the Agent Track. We used Claude Code to write the code, run the experiments, make the figures and draft this report. We set the direction and the rules, and judged the results. Appendix~\ref{sec:agentlog} is the full Agent Log.
 
 {\small
 \begin{thebibliography}{99}\setlength\itemsep{0pt}
 \bibitem{samudra} S. Dheeshjith et al. Samudra: An AI global ocean emulator for climate. arXiv:2412.03795, 2024.
-\bibitem{samudra2} Samudra 2: Scaling ocean emulators across resolutions. arXiv:2606.02610, 2026.
+\bibitem{samudra2} Y. Yuan et al. Samudra 2: Scaling ocean emulators across resolutions. arXiv:2606.02610, 2026.
 \bibitem{lecun2022path} Y. LeCun. A path towards autonomous machine intelligence. OpenReview, 2022.
 \bibitem{ijepa} M. Assran et al. Self-supervised learning from images with a joint-embedding predictive architecture. CVPR, 2023.
 \bibitem{vjepa} A. Bardes et al. Revisiting feature prediction for learning visual representations from video (V-JEPA). TMLR, 2024.
@@ -249,6 +249,7 @@ Encoder sees state and its last change & \best{4.7} & best, with the loss on ini
 \bibitem{lucie} H. Guan et al. LUCIE: A lightweight uncoupled climate emulator with long-term stability and physical consistency. arXiv:2405.16297, 2024.
 \bibitem{pushforward} J. Brandstetter, D. Worrall, M. Welling. Message passing neural PDE solvers. ICLR, 2022.
 \bibitem{lejepa} R. Balestriero, Y. LeCun. LeJEPA: Provable and scalable self-supervised learning without the heuristics. arXiv:2511.08544, 2025.
+\bibitem{lewm} L. Maes et al. LeWorldModel: Stable end-to-end joint-embedding predictive architecture from pixels. arXiv:2603.19312, 2026.
 \bibitem{gencast} I. Price et al. Probabilistic weather forecasting with machine learning (GenCast). Nature, 2025.
 \end{thebibliography}}
 
