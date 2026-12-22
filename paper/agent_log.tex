@@ -1,0 +1,42 @@
+\small
+\noindent This log covers the final campaign (8--21 December 2026) and the October campaign it builds on. The complete, timestamped, append-only record written during the runs is in the repository at \texttt{docs/EXPERIMENT\_LOG\_2026-12-08\_to\_2026-12-21.md} (about 1{,}200 lines, with every Slurm job id), with the earlier campaign's design notes in \texttt{history/}.
+
+\subsection*{1. Tooling and division of work}
+\begin{itemize}\setlength\itemsep{1pt}
+\item \textbf{Main agent:} Claude Code (Claude Opus) running for weeks in a \texttt{tmux} session on an NYU HPC compute node, with shell access to Slurm. It wrote all model, training, evaluation and figure code; submitted, monitored and resubmitted GPU jobs; ran CPU diagnostics; and kept the experiment log. When its host job hit the 48-hour limit, a handoff chain restarted it on a new node with a summary, and it re-armed its job watchers.
+\item \textbf{Helper agents:} parallel Claude Code sessions for debugging and side analyses; short-lived subagents for web reading (paper and course pages) and literature search; in October, OpenAI Codex as an independent reviewer of the heat-budget plan, communicating through files.
+\item \textbf{Reporting:} the agent built private web pages (Claude artifacts) with every figure and table for the team and PIs, updated after each result, and the slides for two group presentations (17--18 Dec).
+\item \textbf{Humans:} set the goals and the rules, made every design decision that changed the research direction, and judged results. Rules the humans imposed after reviewing agent output: compare against the Samudra~2 authors' own published rollout rather than our re-run; always show the JEPA with its sampling decoder; judge on years-to-decades timescales, not the first months; \emph{no hand-built physics closures}. The state-plus-change encoder (the most promising heat result) was a human idea that the agent implemented.
+\item \textbf{SIGReg ablation (Sec.~\ref{sec:lewm}):} a teammate ran it from 1 to 10 December with Claude Code on the course's Cloud Bursting nodes (2$\times$A100), as two patches to the public Samudra codebase plus Slurm scripts. The patches apply cleanly to the pinned commit and are in \texttt{lewm\_ocean/}.
+\item \textbf{Compute:} 2--8 GPUs at a time (RTX PRO 6000, L40S, H200), typically two-GPU jobs of 14\,h; per-user caps changed during the campaign (8$\rightarrow$4 GPUs).
+\end{itemize}
+
+\subsection*{2. Where it failed}
+\begin{itemize}\setlength\itemsep{1pt}
+\item \textbf{Proposing handholding.} Asked for better heat uptake, the agent built a ``heat painting'' decoder that closed the global heat budget to the surface flux by rule and fixed the depth profile from OM4 averages. It matched the 8-year heat total exactly, but 78\% of the heat came from the rule, and in 100-year runs it warmed by +3.5\,$^\circ$C because the rule integrates repeated forcing with no feedback. With the rule faded out during training, the network learned almost no uptake (0.14\,ZJ/yr). The humans then banned hand-built closures.
+\item \textbf{Mistaking drift for signal.} A mid-training checkpoint of the initial-heat model showed +6.9\,ZJ/yr, close to the target, and the agent reported it as promising. The final model went to $-2.0$. A forcing-swap test the agent then designed showed that the forced response had not changed and that the trend was checkpoint-specific drift. Since then every heat claim needs the forcing-swap and added-heat tests.
+\item \textbf{Unfair comparisons that it had to undo.} The first Samudra~2 numbers came from our re-run of the released weights, not the authors' rollout. Baseline 100-year runs at first used a different stopping rule from ours, so crossing years were not comparable until the agent reran them under one rule. A line-by-line check against the authors' code found that our El~Ni\~no index removed a different climatology. Several of its chat summaries of baseline comparisons were oversimplified and were corrected when the humans challenged them.
+\item \textbf{Operational failures.}
+  \begin{itemize}\setlength\itemsep{0pt}
+  \item Single-GPU smoke tests ran out of memory at batch 4, and 64-channel runs did not fit on 44\,GB L40S GPUs.
+  \item Jobs sat queued behind another user's CPU jobs until the agent resubmitted them with smaller CPU and memory requests.
+  \item Background watchers with wrong file globs exited silently, so three finished training runs went unreported for hours.
+  \item A 40-minute CPU diagnostic crashed on its last line (an undefined path variable) and its result was lost.
+  \item A heat diagnostic first printed values in the wrong units (a grid-area unit mix-up). The agent caught this with a sanity check against OM4's known trend before reporting.
+  \end{itemize}
+\item \textbf{Communication.} The agent often wrote long answers; one literature summary prompted ``what are we doing'' from the user. It also kept reporting plain-decoder results after the humans had asked for sampling-decoder results only.
+\end{itemize}
+
+\subsection*{3. What was diagnosed or built by hand, and how the system was verified}
+\begin{itemize}\setlength\itemsep{1pt}
+\item \textbf{Evaluation matches the published paper.} The agent reimplemented the Samudra~2 paper metrics. A dedicated script (\texttt{check\_rmse\_definition.py}) shows our RMSE reproduces the published values within $\sim$6\% (land counted as zero error). The El~Ni\~no definition was checked line by line against the authors' code. All baselines use the published checkpoints or the authors' own rollout, run unmodified.
+\item \textbf{Every model under one protocol:} same split, start date, forcing and stability rule, and the test years never used for selection.
+\item \textbf{Debugging before GPU time.} Each new loss or architecture first ran a CPU check on real 5-day steps: finite losses, nonzero gradients into the new parameters, and identical losses to the previous model when the new switch is off. This caught several bugs before any GPU job started.
+\item \textbf{Probes that localize failures} rather than only scoring them: latent sensitivity to a uniform 0.1\,$^\circ$C warming; retention of an initial anomaly at 1\,month to 2\,years; a same-state forcing swap (1990 vs.\ 2010) that separates forced response from drift; a +1\,W/m$^2$ added-heat test at 1 and 8 years; and a ``spread the right total uniformly'' baseline for warming maps. These probes turned ``the JEPA misses the heat trend'' into ``the forecaster forgets slow anomalies within months,'' which then guided six controlled experiments, four of them negative.
+\item \textbf{Controls for every positive claim.} Dedicated heat/salinity latents were tested against an equally large plain latent (so not just extra capacity) and a normalized variant (so not the normalization). Second seeds exist for the earlier models (JEPA-1, V-JEPA), and their variation is reported in the log.
+\item \textbf{Reproducing the baseline across codebases.} Before testing SIGReg, the teammate retrained the PJ4 recipe in the Samudra codebase. Its 2014--22 error is within 3--5\% of our checkpoint (SST 0.492 vs.\ 0.476\,$^\circ$C; salinity and currents identical). Every LeWM variant is compared against that retrain, on identical data and settings, and a readout probe on the frozen encoder separates encoder failure from decoder failure.
+\item \textbf{Human-in-the-loop checks.} The humans read the figures, challenged claims in chat (most corrections in Section~2 came from this), and presented interim results twice to the wider research group, whose questions became new tests.
+\end{itemize}
+
+\subsection*{Repository history}
+The code was developed from October to December 2026 in campaign folders on the cluster that were not under version control. We created this repository on 21 December 2026 and committed the code in logical stages: data, models, configs, evaluation, figures, diagnostics and log. The commit dates are therefore the day of submission. The dates of the actual work are documented by the timestamped experiment log, the cluster file dates (\texttt{history/PROVENANCE.md}), the Slurm job ids in the log, and the dated results pages the agent built during the campaign.

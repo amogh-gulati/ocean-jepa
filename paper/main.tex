@@ -1,0 +1,257 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[margin=0.75in,columnsep=0.3in]{geometry}
+\usepackage{times}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\tabcolsep}{3.2pt}
+\usepackage{placeins}
+\setcounter{topnumber}{3}\setcounter{totalnumber}{5}\setcounter{dbltopnumber}{2}
+\renewcommand{\topfraction}{.9}\renewcommand{\dbltopfraction}{.9}\renewcommand{\textfraction}{.1}\renewcommand{\floatpagefraction}{.75}\renewcommand{\dblfloatpagefraction}{.75}
+\newcommand{\best}[1]{\textbf{#1}}
+
+\title{\vspace{-1.2em}Predicting the Ocean in Latent Space:\\ A JEPA World Model for Decade-Scale Global Ocean Emulation}
+\author{Amogh Gulati \texttt{<ag11542@nyu.edu>} \quad Kanishka Singh \texttt{<ks8413@nyu.edu>}\\
+New York University \quad --- \quad Computer Vision, Fall 2026 \quad --- \quad \textbf{Agent Track, research project}\\ \small Code: \url{https://github.com/amogh-gulati/ocean-jepa}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Learned ocean emulators are video predictors on a sphere: they map a 77-channel $180\times360$ ``frame'' (velocity, temperature and salinity on 19 depth levels plus sea level) and the surface forcing to the next 5-day frame, and are run autoregressively for decades. Pixel-space emulators such as Samudra~2, trained with a mean-squared error on the next frame, blur chaotic eddies toward their mean and drift over long rollouts. We instead train a Joint-Embedding Predictive Architecture (JEPA): an encoder maps each frame to a per-pixel latent, a forcing-conditioned predictor rolls the \emph{latent} forward, and the loss is measured against an EMA teacher's latent of the true next frame, never in pixels. A separately trained 24.5M-parameter flow-matching decoder then \emph{samples} the unpredictable small scales from the predicted latent. On Samudra~2's own split and evaluation protocol (OM4 reanalysis-forced ocean at native $1^\circ$; unseen test years 2014--2022), the JEPA has a lower 8-year map error than Samudra~2 (surface temperature 0.53\,$^\circ$C vs.\ 0.62), the best El~Ni\~no ($R^2=0.985$), keeps 77--98\% of the observed small-scale (eddy) energy in the three main western boundary currents (Samudra~2: 65--82\%), and stays physical for 100 years on repeated unseen forcing, where V-JEPA has a lower mean surface-temperature error than Samudra~2 (0.24 vs.\ 0.35\,$^\circ$C). The main open problem is slow heat uptake: the JEPA learns only $\sim$30\% of the 2014--2022 upper-ocean warming trend, although it places the warming better than Samudra~2. We report a diagnosis (the latent forecaster forgets heat anomalies within months) and six training-only fixes, one of which doubles the upper-ocean (0--700\,m) trend by keeping heat near the surface. An ablation shows that LeJEPA's isotropic-Gaussian regularizer (SIGReg) hurts on ocean data. The entire project was executed with a coding agent; Appendix~\ref{sec:agentlog} is our Agent Log.
+\end{abstract}
+
+\section{Introduction}
+An ocean emulator is a spatiotemporal forecaster for a very particular kind of video: 77 physical channels on a latitude--longitude grid, a land mask, external ``actions'' (wind stress and surface heat/freshwater fluxes), 5-day frames, and rollouts of hundreds to thousands of frames. Two properties make it a hard computer-vision problem. First, the small scales (mesoscale eddies, $\sim$100\,km) are chaotic: after a few months their phase is unpredictable, so any model trained with a pixel loss regresses them to their conditional mean and the rollout becomes smooth (``variance collapse''). Second, the useful signal is often tiny and slow: global ocean heat content rises by $\sim$10\,ZJ/yr, a temperature change of a few hundredths of a degree per year spread over the top 700\,m, buried under eddy variability two orders of magnitude larger.
+
+The state of the art at $1^\circ$, Samudra~2~\cite{samudra2} (a ConvNeXt U-Net trained with a variance-weighted pixel loss, following Samudra~\cite{samudra}), forecasts realistic large-scale states but still loses eddy energy and drifts.
+
+We ask whether the self-supervised \emph{world-model} view championed by LeCun~\cite{lecun2022path} and realized for images and video by I-JEPA and V-JEPA~\cite{ijepa,vjepa,vjepa2} transfers to this setting: \emph{predict in a learned representation space, where unpredictable detail can be discarded, and generate detail only at readout time.} Our contributions are:
+\begin{itemize}\setlength\itemsep{0pt}
+\item A native-$1^\circ$ ocean JEPA (per-pixel latent, forcing-conditioned latent predictor, normalized latent loss, VICReg anti-collapse, a replay buffer of the model's own long rollouts) plus a flow-matching \emph{sampling} decoder for the small scales (Sec.~\ref{sec:method}).
+\item A head-to-head comparison with Samudra~2 (the authors' own published rollout) on Samudra~2's split and its paper's evaluation suite, plus 100-year stability tests (Sec.~\ref{sec:results}).
+\item A diagnosis of the remaining failure, slow heat uptake, and a set of controlled training-only experiments, including negative results (Sec.~\ref{sec:heat}).
+\item An ablation of LeJEPA's SIGReg regularizer for ocean world models: it keeps latents spread but discards physical information, so VICReg with an EMA teacher works better here (Sec.~\ref{sec:lewm}).
+\end{itemize}
+
+\section{Related work}
+\textbf{Learned weather and climate emulators.} GraphCast~\cite{graphcast}, FengWu~\cite{fengwu}, NeuralGCM~\cite{neuralgcm} and ACE2~\cite{ace2} learn atmospheric dynamics with pixel-space losses, typically unrolling 2--20 steps (up to 5 days) in training. FengWu's replay buffer and LUCIE's long training rollouts~\cite{lucie} expose the model to its own errors; Brandstetter et al.'s push-forward trick~\cite{pushforward} does so at minimal cost. Samudra~\cite{samudra,samudra2} applies the same recipe to the ocean with 5-day steps. GenCast~\cite{gencast} replaces the deterministic forecast with a diffusion sampler in pixel space. Our model differs in where prediction happens: the dynamics are learned only in latent space, and generation is confined to a readout.
+
+\textbf{Joint-embedding predictive architectures.} I-JEPA~\cite{ijepa} and V-JEPA~\cite{vjepa,vjepa2} predict masked regions in the latent space of an EMA teacher, avoiding pixel reconstruction; VICReg~\cite{vicreg} prevents representational collapse. We use the JEPA objective \emph{temporally} (predict the teacher's latent of the next frame given actions), as in action-conditioned world models, and also test a V-JEPA-style two-stage variant whose encoder is first pretrained with spatiotemporal tube masking.
+
+\textbf{Generative readouts.} Flow matching~\cite{flowmatching} gives a simple conditional sampler; we use it to generate the residual between the deterministic readout and the true frame, conditioned on the latent.
+
+\section{Method}\label{sec:method}
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[>=Stealth, font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,minimum height=0.8cm,minimum width=1.25cm,align=center,fill=#1}, box/.default=white]
+\node[box=gray!10] (x) at (0,0) {frames\\$x_{t-1},x_t$};
+\node[box=blue!10] (E) at (2.1,0) {encoder\\$E$};
+\node[box=orange!15,minimum width=1.9cm] (P) at (4.5,0) {latent\\predictor $P$};
+\node[box=blue!10] (z) at (6.9,0) {$\hat z_{t+1}$};
+\node[box=purple!10,minimum width=1.7cm] (D) at (9.2,0) {readout $D$\\+ sampler $G$};
+\node[box=gray!10] (xo) at (11.5,0) {frame\\$\tilde x_{t+1}$};
+\node[box=green!12] (T) at (6.9,-1.6) {EMA teacher\\$\bar E(x_{t+1})$};
+\node (f) at (4.5,-1.6) {forcing $f$};
+\draw[->] (x)--(E); \draw[->] (E)--node[above]{$z_{t-1},z_t$}(P); \draw[->] (P)--(z); \draw[->] (z)--(D); \draw[->] (D)--(xo);
+\draw[->] (f)--(P);
+\draw[<->,dashed,red!70!black,thick] (z)--node[right,align=left]{latent loss}(T);
+\draw[->] (z.north) -- ++(0,0.5) -| node[pos=0.25,above]{roll forward 72 steps (1 yr); replay to 2 yr} (P.north);
+\end{tikzpicture}}
+\caption{Model. Dynamics are learned only in latent space against an EMA teacher; pixels are produced by a readout and a flow-matching sampler that is trained afterwards on the frozen JEPA.}
+\label{fig:arch}
+\end{figure}
+
+\textbf{Data.} We use the OM4 ocean model output prepared for Samudra~2 at native $1^\circ$ ($180\times360$), 5-day means, 77 channels: zonal and meridional velocity, potential temperature and salinity on 19 depth levels (2.5\,m to $\sim$5\,km) and sea-surface height. Forcing is the prescribed surface wind stress and heat and freshwater fluxes. We use Samudra~2's split exactly: train 1975--2013/09, selection 2013/10--2014/10, test 2014/10--2022/12 (598 frames, never used for any design decision reported here except final scoring). Fields are standardized anomalies from the 1975--2013 seasonal cycle.
+
+\textbf{Encoder and latent.} A per-pixel encoder (1$\times$1 convolution, one residual convolutional block, 1$\times$1 projection; width 96) maps a frame to a 48-channel latent at full $1^\circ$ resolution, followed by a per-pixel channel layer-norm. Keeping the latent on the grid preserves the land mask and makes the model fully convolutional.
+
+\textbf{Latent predictor.} A U-Net (widths 96/192/384, two blocks per level, a dilated core with dilations 1--8) takes the two most recent latents, forcing at $t-1,t,t+1$, geography and calendar, and outputs a residual update $z_{t+1}=\mathrm{LN}(z_t+0.25\,h)$. It never sees pixels during the rollout.
+
+\textbf{Objective.} For each training window we roll the predictor 72 steps (one year) from true frames and penalize $\|z_{t+k}-\bar E(x_{t+k})\|^2$, where $\bar E$ is an EMA teacher (decay 0.995) of the encoder, area-weighted and \emph{normalized by the teacher's mean one-step latent change}, so a latent that barely moves gains nothing. VICReg variance/covariance terms on the online encoder of true frames prevent collapse. Gradients pass through all 72 steps (with activation checkpointing). One window per GPU is drawn from a replay buffer of the model's own detached free runs aged up to 146 steps (2 years), so the predictor learns to correct its own drift. An \emph{added-heat} term (weight 0.3) reruns one window with the surface heat flux shifted by a random uniform $\pm$0.5--2\,W/m$^2$ and asks the decoded heat difference to equal the heat added; this is the only physics-aware loss and it is computed through a frozen copy of the readout so it shapes the latent dynamics only.
+
+\textbf{Readouts.} A deterministic readout $D$ (width 192, 4 blocks) is trained on detached teacher latents of true frames. Because $D(z)$ is a conditional mean, it is smooth. We therefore train, on the frozen JEPA, a lead-aware flow-matching decoder $G$ (24.5M parameters, 3-level U-Net, 16 Euler steps, AR(1) noise in time) that samples $x-D(z)$ given $(z, D(z),\text{lead})$, using the JEPA's own free-run latents up to 73 steps as conditioning so that it learns the forecast spread. Each sample has its per-channel global mean removed, so the sampler adds structure but no heat or salt.
+
+\textbf{V-JEPA variant.} Our second model first pretrains the encoder with V-JEPA-style tube masking on ocean states only (no forcing), then freezes it and trains the predictor and readouts as above.
+
+\textbf{Compute.} The JEPA has 5.6M parameters and trains in $\sim$14\,h on two RTX PRO 6000 GPUs (20 epochs $\times$ 250 batches); the sampling decoder trains in $\sim$8\,h on one GPU. All runs use NYU's HPC cluster.
+
+\section{Experimental protocol}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{figs/33_map_error_time.png}
+\caption{Map RMSE of every 5-day frame over the 8-year test run (thick: one-year mean). JEPA (green) is below Samudra~2 (orange) for temperature, sea level and currents throughout. Purple, V-JEPA + heat painting, uses a hand-built heat rule and is shown for reference only (Sec.~\ref{sec:heat}).}
+\label{fig:err}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/9_anomaly_snapshot.png}
+\caption{Temperature anomaly on 30 Sep 2022, after 8 years of free running (cf.\ Fig.~8 of~\cite{samudra2}). JEPA maps are a single generated sample. The bottom row uses a hand-built heat rule (Sec.~\ref{sec:heat}).}
+\label{fig:snap}
+\end{figure}
+
+We follow the Samudra~2 paper's evaluation~\cite{samudra2}: a single free run per model from OM4's state in October 2014, driven by the true 2014--2022 forcing, scored against OM4. Metrics include map RMSE over time, layer-mean temperature/salinity $R^2$ with seasons, variance-map pattern correlation and amplitude ratio (each run minus its own seasonal cycle), Ni\~no-3.4 $R^2$, spectral power below $5^\circ$, and imprinting. We verified our RMSE implementation reproduces the published numbers within $\sim$6\%. \textbf{Baseline:} Samudra~2, using the authors' own published rollout rather than our re-run of the released weights. For long-term behaviour we run 100 years on (a) the full 1975--2022 forcing looped and (b) only the unseen 2014--2022 forcing looped ($\sim$12 repeats), stopping a run when any cell exceeds 50\,$^\circ$C.
+
+\section{Results}\label{sec:results}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{figs/26_energy_below_5deg.png}
+\caption{Surface kinetic energy at wavelengths below $5^\circ$, averaged over the 8-year run, as \% of OM4. Purple, V-JEPA + heat painting, uses a hand-built heat rule and is shown for reference only (Sec.~\ref{sec:heat}).}
+\label{fig:eddy}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/36b_century_eval_big.png}
+\caption{100 years on the unseen 2014--2022 forcing repeated. No model passes 50\,$^\circ$C. Right: yearly SST map error vs.\ OM4 over the same repeated years (log scale).}
+\label{fig:century}
+\end{figure*}
+
+\begin{table}[t]
+\centering\small
+\caption{Eight-year free run on the unseen test period (Oct 2014--Dec 2022), Samudra~2 paper metrics. JEPA and V-JEPA use their sampling decoders. Bold = best. One run per model from one start date.}
+\label{tab:main}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccc}
+\toprule
+ & Samudra 2 & \textbf{JEPA} & \textbf{V-JEPA} \\
+\midrule
+SST map RMSE, year 8 ($^\circ$C) $\downarrow$ & 0.624 & \best{0.525} & -- \\
+0--700\,m temperature RMSE, year 8 ($^\circ$C) $\downarrow$ & 0.640 & \best{0.529} & -- \\
+Surface current RMSE, year 8 (m/s) $\downarrow$ & 0.077 & \best{0.055} & -- \\
+Surface salinity RMSE, year 8 (psu) $\downarrow$ & \best{0.245} & 0.265 & -- \\
+Ni\~no-3.4 $R^2$ $\uparrow$ & 0.920 & \best{0.985} & 0.959 \\
+0--700\,m T $R^2$ incl.\ seasons $\uparrow$ & 0.871 & \best{0.907} & 0.578 \\
+T variance pattern corr.\ (0--700\,m) $\uparrow$ & 0.805 & 0.894 & \best{0.931} \\
+T variance amplitude ratio (0--700\,m, ideal 1) & 0.61 & \best{0.81} & 0.80 \\
+S variance pattern corr.\ (0--700\,m) $\uparrow$ & 0.856 & 0.779 & \best{0.911} \\
+KE variance pattern corr.\ (0--700\,m) $\uparrow$ & 0.764 & 0.927 & \best{0.943} \\
+KE variance amplitude ratio (0--700\,m, ideal 1) & 0.44 & \best{0.69} & 0.67 \\
+KE spectral power $<5^\circ$, ratio to OM4 & 0.66 & 0.87 & \best{0.89} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+
+\textbf{Accuracy over 8 years.} Table~\ref{tab:main} and Fig.~\ref{fig:err} summarize the test run. The JEPA has the lowest year-8 error for surface and upper-ocean temperature, sea level and surface currents, and the best El~Ni\~no. Fig.~\ref{fig:snap} shows why: after eight years of free running its anomaly maps still resemble OM4's at all three depths (pattern correlation 0.77/0.69/0.67 vs.\ 0.66/0.46/0.53 for Samudra~2). Salinity is the exception: Samudra~2's year-8 surface salinity error is lower (0.245 vs.\ 0.265\,psu).
+
+
+\textbf{Small scales.} The sampling decoder is what restores eddies: with the same latent forecaster, swapping the deterministic readout for the sampler raises small-scale kinetic energy from $\sim$66\% to 85\% of OM4. Fig.~\ref{fig:eddy} reports energy below $5^\circ$ in the three main boundary currents: JEPA keeps 77/98/97\% (Gulf Stream/Kuroshio/Agulhas) vs.\ 65/68/82\% for Samudra~2.
+
+
+\subsection{100-year stability}\label{sec:century}
+Fig.~\ref{fig:century} and Table~\ref{tab:century} summarize the 100-year runs. On the unseen-forcing loop, V-JEPA has the lowest mean yearly SST map error of any model (0.24\,$^\circ$C vs.\ 0.35 for Samudra~2), and Samudra~2's error and coldest cell spike each time the forcing jumps from December 2022 back to October 2014, while the JEPAs barely react. In the JEPAs, eddy energy in the last decade is still 76--106\% of OM4's. The main defect is a few cells reaching $\sim-8\,^\circ$C, below the freezing point of seawater ($\approx-2\,^\circ$C; Samudra~2 has short spikes to $-16\,^\circ$C).
+
+\begin{table}[t]
+\centering\small
+\caption{100-year runs. First year any cell exceeds 50\,$^\circ$C (``--'': never) and mean yearly SST map error ($^\circ$C) over 100 years, for the unseen-forcing loop / full 1975--2022 loop.}
+\label{tab:century}
+\begin{tabular}{lcc}
+\toprule
+ & passes 50\,$^\circ$C (yr) & mean SST map error \\
+\midrule
+Samudra 2 & -- / -- & 0.35 / 0.22 \\
+JEPA & -- / -- & 0.39 / 0.29 \\
+V-JEPA & -- / -- & \best{0.24} / \best{0.21} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Heat uptake: diagnosis and fixes}\label{sec:heat}
+\begin{table}[t]
+\centering\small
+\caption{2014--2022 heat-content trend of the 8-year run (ZJ/yr) and the area-weighted pattern correlation of the 0--700\,m warming map with OM4.}
+\label{tab:heat}
+\begin{tabular}{lccc}
+\toprule
+ & 0--700\,m & 700--2000\,m & map corr. \\
+\midrule
+OM4 (truth) & 9.6 & 0.5 & 1 \\
+Samudra 2 & 0.4 & -- & 0.55 \\
+JEPA & \best{2.7} & -- & 0.72 \\
+V-JEPA & $-$0.6 & -- & \best{0.76} \\
+\bottomrule
+\end{tabular}
+\end{table}
+The forced warming of 2014--2022 is the one place where the JEPA clearly falls short (Table~\ref{tab:heat}). The JEPA gains more upper-ocean heat than Samudra~2 and its warming map matches OM4's better (pattern correlation 0.72 vs.\ 0.55; RMSE 3.28 vs.\ 4.13\,W/m$^2$, where spreading OM4's total uniformly gives 4.63), but it reaches only $\sim$30\% of the total (Fig.~\ref{fig:warm}). The JEPA does respond to forcing in the right direction: in a free run from 1975 its upper-ocean heat falls in all 7 years in which OM4's falls (including after the 1991 Pinatubo eruption) and has the same year-to-year sign as OM4 in 93\% of years. Swapping 1990 for 2010 forcing from the same state gives a 5-year 0--2000\,m heat difference of 40.9\,ZJ, exactly OM4's.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/10_warming_map.png}
+\caption{Linear trend of 0--700\,m heat content over 2014--2022 at every point (W/m$^2$).}
+\label{fig:warm}
+\end{figure}
+
+\textbf{Diagnosis.} Two probes localize the failure. (i) \emph{Sensitivity:} warming the top 650\,m by 0.1\,$^\circ$C moves the latent by only 7.5\% of an ordinary 5-day latent change, because the latent's one-step motion is $\sim$62\% velocity and $\sim$3\% temperature; the readout nevertheless recovers the warming almost 1:1, so the information is present but carries almost no weight in the latent loss. (ii) \emph{Retention:} starting free runs from a warmed and an unwarmed state under identical forcing, only 55\% of the extra heat remains after one month, 10\% after one year and 3\% after two years, whereas OM4 with prescribed fluxes would keep nearly all of it. The forecaster relaxes every slow anomaly back toward its own climatology; this also explains why it is stable for a century. Heat added through the surface flux (which the added-heat loss trains) is kept at 101\% after 1 year but only 35\% after 8.
+
+\textbf{Training-only fixes.} Consistent with our design rule of no hand-built physical closures, we tried (all on the JEPA recipe, one seed each, deterministic readout):
+\begin{itemize}\setlength\itemsep{0pt}
+\item \textbf{Dedicated temperature/salinity latents} (16 extra unnormalized channels fed by a T/S-only encoder with their own loss scale): sensitivity rises 4$\times$, but one-year retention only rises from 10\% to 15\%; an equally large plain latent (64 channels) does the same, so capacity is not the bottleneck.
+\item \textbf{Initial-heat loss} (an extra window starts from a randomly warmed or cooled upper ocean and must keep the added heat): one-year retention in training rises to $\sim$93\%, year-8 retention of flux-added heat to 54\%, but the 2014--22 trend becomes $-$2.0\,ZJ/yr: an inert model satisfies the loss.
+\item \textbf{Joint residual T/S} (T and S carried as fields and updated Samudra-style, $x_t=x_{t-1}+\sigma_\Delta g(\cdot)$, closed loop, trained jointly): 0.5\,ZJ/yr.
+\item \textbf{Wider predictor} (U-Net 128/256/512): 1.1\,ZJ/yr.
+\item \textbf{Long replay} (no initial-heat loss; the replay buffer carries the model's own runs to 8 years, with a coarse-scale latent loss at long leads): $-$6.1\,ZJ/yr. Training on its own long, drifted states made the forecaster relax harder toward its own climate.
+\item \textbf{State-plus-change encoder} (the encoder sees $x_t$ and $(x_t-x_{t-1})/\sigma_\Delta$, plus the initial-heat loss): \textbf{4.7\,ZJ/yr} in the upper 700\,m (vs.\ 2.4 for the same deterministic baseline), with the right depth split (0.1 at 700--2000\,m), latitudinal shares close to OM4's, pattern correlation 0.70, and a finite 95-year run.
+\end{itemize}
+A cautionary result: a mid-training checkpoint of the initial-heat model showed +6.9\,ZJ/yr, which disappeared by the end of training; a forcing-swap test showed its forced response was unchanged and the apparent trend was checkpoint-specific drift. The same test on the state-plus-change model shows a forced response close to OM4's (5-year 0--2000\,m heat difference between 2010 and 1990 forcing from the same state: 38--42\,ZJ vs.\ 40.9) and a drift that \emph{cools} ($\approx-4$\,ZJ/yr), so its upper-ocean warming is not a drift artefact. However, its 0--2000\,m trend (3.9\,ZJ/yr) is no larger than the baseline's (4.0): the gain is heat kept near the surface instead of mixed below 700\,m, not more heat, and it keeps 53\% of flux-added heat at year 8 (baseline 35\%). A second seed and its sampling decoder are still pending.
+
+\section{Ablation: does LeJEPA's SIGReg help?}\label{sec:lewm}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{figs/lewm_ablation.png}
+\caption{SIGReg ablation in the PJ4 recipe (OM4 v2026-09, 2$\times$A100, seed 15, deterministic readouts). (a) Mean RMSE of the 2014--2022 free run divided by the climatology forecast's RMSE: 1 means no better than always predicting the 1975--2013 seasonal cycle. (b) Selection error (Oct 2013--Oct 2014) after 3 epochs for nine variants.}
+\label{fig:lewm}
+\end{figure*}
+LeJEPA~\cite{lejepa} replaces the heuristics of JEPA training (EMA teacher, stop-gradient, VICReg-style terms) with a single regularizer, SIGReg, which pushes the distribution of random 1-D projections of the embeddings toward an isotropic Gaussian; LeWM applies this recipe to world models. We tested whether it carries over to the ocean, in our port of the JEPA recipe to the public Samudra codebase (pull request \#1047; preset ``PJ4'': EMA teacher, VICReg, latent LayerNorm, 36-step BPTT, replay) on the course's A100 nodes. LeWM-Ocean adds SIGReg (Epps--Pulley test, 1024 projections), online targets without an EMA teacher, and LeWM's projector heads, all behind config switches that default to off.
+
+\textbf{Result.} The full LeWM objective (LEWM4) is worse than PJ4 on every variable (Fig.~\ref{fig:lewm}a; 2014--22 SST RMSE 0.663 vs.\ 0.492\,$^\circ$C; climatology 0.733), and three-epoch leave-one-out pilots (Fig.~\ref{fig:lewm}b) locate the cause in SIGReg itself. Swapping VICReg for SIGReg inside otherwise unchanged PJ4 (PJ4SIG) gives a model no better than climatology on any variable over 2014--22, and a weaker SIGReg (0.01) is worse still at epoch 3. Removing the regularizer altogether costs much less (8.05 vs.\ 7.59), and the latents do not collapse (std 0.42); the only collapse we saw was LeWM with VICReg instead of SIGReg (std 0.01). SIGReg did what it is designed to do: the latents stay well spread (std 0.82--0.85). What suffered was the physics. A fresh readout trained on the frozen LEWM4 encoder still gives 0.365\,$^\circ$C SST error vs.\ 0.199 for PJ4, so the information is missing from the encoder, not just from a poorly trained decoder.
+
+\textbf{Interpretation (untested hypothesis).} An isotropic-Gaussian target asks every latent direction to carry equal variance, while ocean variability is strongly anisotropic and multiscale: a few large-scale modes and eddy-scale velocity dominate the variance, and slow temperature signals are tiny (Sec.~\ref{sec:heat}). Forcing the latent to be isotropic may spend capacity on noise directions and squeeze out the low-variance physical ones. Single seed; the pilots are three epochs; PJ4SIG01 and the no-regularizer run have no full-length scores.
+
+\FloatBarrier
+\section{Limitations}
+Every number is from one training seed and one start date; differences of a few percent are within run-to-run noise we have not measured. 1975--2013 forcing and states overlap the training period in the full-loop century runs. Salinity variability and the coldest cells are worse than the best baseline. The heat-trend fixes are evaluated with the deterministic readout. Wind-stress forcing carries some eddy phase information, so part of the eddy skill may be forced rather than generated; we have not fully separated the two.
+
+\section{Conclusion}
+Moving the forecasting loss from pixels to a learned latent, and generating small scales only at readout, gives a $1^\circ$ ocean emulator that is more accurate than Samudra~2 on most of its own paper's metrics, keeps eddy energy, and stays stable for a century. The cost is a forecaster that forgets slow anomalies; learning decade-scale memory without giving up stability is the main open problem, and our state-plus-change encoder is the most promising lead.
+
+\section*{Team contributions}
+\textbf{Amogh Gulati:} project direction and research decisions; the native-$1^\circ$ JEPA and V-JEPA models, sampling decoder, Samudra~2 evaluation, 100-year stability tests and heat-uptake experiments (Secs.~3--6), carried out with Claude Code; interim presentations to the research group. \textbf{Kanishka Singh:} the port of the JEPA recipe to the public Samudra codebase and the LeWM/SIGReg ablation, including the PJ4 retrain, the leave-one-out pilots and the readout probe (Sec.~7), run with Claude Code on the course's Cloud Bursting nodes; course presentation slides (10 Dec). \textbf{Both:} the report.
+
+{\small
+\begin{thebibliography}{99}\setlength\itemsep{0pt}
+\bibitem{samudra} S. Dheeshjith et al. Samudra: An AI global ocean emulator for climate. arXiv:2412.03795, 2024.
+\bibitem{samudra2} Samudra 2: Scaling ocean emulators across resolutions. arXiv:2606.02610, 2026.
+\bibitem{lecun2022path} Y. LeCun. A path towards autonomous machine intelligence. OpenReview, 2022.
+\bibitem{ijepa} M. Assran et al. Self-supervised learning from images with a joint-embedding predictive architecture. CVPR, 2023.
+\bibitem{vjepa} A. Bardes et al. Revisiting feature prediction for learning visual representations from video (V-JEPA). TMLR, 2024.
+\bibitem{vjepa2} M. Assran et al. V-JEPA 2: Self-supervised video models enable understanding, prediction and planning. arXiv:2506.09985, 2025.
+\bibitem{vicreg} A. Bardes, J. Ponce, Y. LeCun. VICReg: Variance-invariance-covariance regularization for self-supervised learning. ICLR, 2022.
+\bibitem{flowmatching} Y. Lipman et al. Flow matching for generative modeling. ICLR, 2023.
+\bibitem{graphcast} R. Lam et al. Learning skillful medium-range global weather forecasting. Science, 2023.
+\bibitem{fengwu} K. Chen et al. FengWu: Pushing the skillful global medium-range weather forecast beyond 10 days lead. arXiv:2304.02948, 2023.
+\bibitem{neuralgcm} D. Kochkov et al. Neural general circulation models for weather and climate. Nature, 2024.
+\bibitem{ace2} O. Watt-Meyer et al. ACE2: Accurately learning subseasonal to decadal atmospheric variability and forced responses. arXiv:2411.11268, 2024.
+\bibitem{lucie} H. Guan et al. LUCIE: A lightweight uncoupled climate emulator with long-term stability and physical consistency. arXiv:2405.16297, 2024.
+\bibitem{pushforward} J. Brandstetter, D. Worrall, M. Welling. Message passing neural PDE solvers. ICLR, 2022.
+\bibitem{lejepa} R. Balestriero, Y. LeCun. LeJEPA: Provable and scalable self-supervised learning without the heuristics. arXiv:2511.08544, 2025.
+\bibitem{gencast} I. Price et al. Probabilistic weather forecasting with machine learning (GenCast). Nature, 2025.
+\end{thebibliography}}
+
+\clearpage
+\onecolumn
+\appendix
+\section{Agent Log}\label{sec:agentlog}
+\input{agent_log}
+
+\end{document}
