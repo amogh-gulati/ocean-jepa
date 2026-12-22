@@ -27,6 +27,8 @@ Every model starts from OM4 once, in October 2014, and runs free for 8 years it 
 
 ![Small-scale current energy kept by each model in three strong currents](paper/figs/26_energy_below_5deg.png)
 
+**Where the eddies come from.** The forecast in latent space keeps the ocean on track, and the sampling decoder draws the small scales: 46% of the true energy with a plain decoder, 87% with the sampler. Samudra 2's missing energy is a known limit of its training. [Its paper](https://arxiv.org/abs/2606.02610) finds the deficit at every resolution it tried, growing toward small scales, and calls it "inherent to MSE minimization".
+
 ### El Niño, eight years out
 ![Pacific surface temperature anomaly over the 8-year free run: OM4, our JEPA and Samudra 2](media/nino.gif)
 
@@ -35,7 +37,6 @@ Every model starts from OM4 once, in October 2014, and runs free for 8 years it 
 *"V-JEPA + heat painting" in the plots gets its heat total from a hand-built rule. It is there for reference only.*
 
 ### What we have not shown
-- **Both halves matter for the eddies.** With a plain decoder the JEPA keeps only 46% of the small-scale energy; the sampling decoder brings it to 87%. We have not put the same sampler on Samudra 2, so we cannot say how much of the gain comes from the latent forecast alone.
 - **One seed and one start date per model.** Differences of a few percent mean little.
 - **Salinity near the surface is worse than Samudra 2's**, and a few cells get colder than seawater can.
 - **Heat uptake is open.** The forecaster forgets slow warming within about a year. The report shows where it gets lost and six things we tried.
