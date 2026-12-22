@@ -37,6 +37,8 @@ It is compared with Samudra 2 (the authors' rollout), on 8-year runs and 100-yea
 Paths to the data cache are cluster-specific (NYU HPC `/scratch`); see `src/train.py` (`CACHE`). Checkpoints and data are not included.
 
 ## Dated results pages
+> **If a link below does not open**, its page may still be private. Please let us know at ag11542@nyu.edu or ks8413@nyu.edu and we will make it public.
+
 The agent built these results pages while the work happened, and each was updated as new results came in. The date is when the page was last updated, so the work it shows is from that date or earlier. Together they trace how the recipe was found and fixed: replay buffer, pure latent JEPA, heat losses, sampling decoder, then the final comparison on Samudra 2's split.
 
 | Last updated | Page | Note |
