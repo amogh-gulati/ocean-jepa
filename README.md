@@ -63,7 +63,7 @@ It is compared with Samudra 2 (the authors' rollout), on 8-year runs and 100-yea
 | `src/heat_*.py`, `src/diagnostics/` | heat-uptake, placement, forcing-swap and latent-retention probes |
 | `src/figures/` | all figures and the README animations (`readme_gifs.py`) |
 | `paper/`, `media/` | the report (PDF and LaTeX source) and the animations |
-| `submission/` | zip of this repository for the course portal |
+| `submission/` | slim zip for the course portal: report, code, main configs, experiment log |
 | `configs/` | one JSON per run (`J2R3_s15` = the JEPA in the report; `VJ2*` = V-JEPA; `J2R3IHD_s15` = state-plus-change) |
 | `docs/EXPERIMENT_LOG_*.md` | timestamped, append-only log written during the runs (every Slurm job id) |
 | `lewm_ocean/` | SIGReg / LeWM ablation in the public Samudra codebase (PR #1047): patches, Cloud Bursting job scripts, results JSON (report Sec. 6) |
